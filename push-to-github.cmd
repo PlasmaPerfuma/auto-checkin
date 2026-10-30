@@ -50,6 +50,11 @@ echo.
 git push -u origin main
 set "RC=%ERRORLEVEL%"
 echo.
+if "%RC%"=="0" (
+  echo [4b/4] pushing tags ...
+  git push origin --tags
+)
+echo.
 if not "%RC%"=="0" (
   echo [X] push failed, exit code %RC%
   echo.
@@ -60,6 +65,14 @@ if not "%RC%"=="0" (
 ) else (
   echo [OK] pushed!
   echo      open https://github.com/PlasmaPerfuma/auto-checkin
+  echo.
+  echo Next: create the first release
+  echo   1^) open https://github.com/PlasmaPerfuma/auto-checkin/releases/new
+  echo   2^) choose tag v0.1.0
+  echo   3^) title: v0.1.0 - first usable version
+  echo   4^) paste the text of docs\release-notes-0.1.0.md
+  echo   5^) attach: D:\ac-build\dist\setup\auto-checkin-setup-0.1.0.exe
+  echo   6^) click Publish release
 )
 
 :done
