@@ -148,8 +148,11 @@ auto-checkin\
 ├─ run-/stop-/status-autowatch.cmd
 ├─ stop-dashboard.cmd
 ├─ check-records.cmd       ← 只读自检：token / 网络 / 接口
-├─ build-exe.cmd           ← 重新打包程序
-├─ build-setup.cmd         ← 重新打包 + 生成安装包
+├─ dev\                    ← 只有开发者会用到的脚本
+│   ├─ build-exe.cmd       ←   重新打包程序
+│   ├─ build-setup.cmd     ←   重新打包 + 生成安装包
+│   ├─ push-to-github.cmd  ←   提交并推送到 GitHub
+│   └─ try-exe.cmd         ←   用真实数据试跑打包出来的 exe
 ├─ data\                   ← 配置（课表 / 设置 / 凭据 / token）
 ├─ logs\                   ← 日志（autowatch / watchdog / cli / session-result…）
 ├─ output\                 ← 截图（实时画面、抓到的二维码）

@@ -15,8 +15,7 @@ chcp 65001 >nul
 rem Delayed expansion OFF on purpose: callers (build-setup.cmd) may have turned it
 rem on, and then a plain "echo [!]" would lose everything after the '!'.
 setlocal DisableDelayedExpansion
-set "ROOT=%~dp0"
-if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+for %%i in ("%~dp0..") do set "ROOT=%%~fi"
 
 set "PY=C:\Users\admin\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
 if not exist "%PY%" set "PY=py"

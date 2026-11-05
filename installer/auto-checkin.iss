@@ -1,6 +1,6 @@
 ; auto-checkin 安装包脚本（Inno Setup 6）
 ;
-; 由 build-setup.cmd 调 ISCC 编译：它会把本文件重编码成"带 BOM 的副本"再编译，
+; 由 dev\build-setup.cmd 调 ISCC 编译：它会把本文件重编码成"带 BOM 的副本"再编译，
 ; 因为 Inno 6 期望 UTF-8 + BOM，而编辑工具一般会剥掉 BOM（和 .ps1 一个毛病）。
 ;
 ; 安装是"按用户"的（PrivilegesRequired=lowest），不需要管理员，不写系统目录。
@@ -19,12 +19,12 @@
 #endif
 
 ; README 的位置：.iss 会被复制到 tmp\ 再编译，所以相对路径不可靠。
-; build-setup.cmd 会用 /DReadmeFile 传绝对路径进来；直接编译时才退回同级目录。
+; dev\build-setup.cmd 会用 /DReadmeFile 传绝对路径进来；直接编译时才退回同级目录。
 #ifndef ReadmeFile
   #define ReadmeFile "{#SourcePath}\README.md"
 #endif
 
-; 安装后验收清单（同样由 build-setup.cmd 用 /DChecklistFile 传绝对路径）
+; 安装后验收清单（同样由 dev\build-setup.cmd 用 /DChecklistFile 传绝对路径）
 #ifndef ChecklistFile
   #define ChecklistFile "{#SourcePath}\CHECKLIST.md"
 #endif

@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 set "REPO=https://github.com/PlasmaPerfuma/auto-checkin.git"
 set "NEWURL=https://github.com/new?name=auto-checkin&visibility=public"

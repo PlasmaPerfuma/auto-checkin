@@ -1,7 +1,7 @@
 @echo off
 rem build-setup.cmd - rebuild the portable exe, then try to build an installer.
 rem
-rem   1) call build-exe.cmd  ->  D:\ac-build\dist\auto-checkin
+rem   1) call dev\build-exe.cmd  ->  D:\ac-build\dist\auto-checkin
 rem   2) make sure Inno Setup (ISCC.exe) exists
 rem        a) already installed -> use it
 rem        b) tools\get-inno-setup.ps1 -> winget, then GitHub download
@@ -18,8 +18,7 @@ rem Pure ASCII only (cmd.exe parses with the OEM code page).
 
 chcp 65001 >nul
 setlocal enabledelayedexpansion
-set "ROOT=%~dp0"
-if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+for %%i in ("%~dp0..") do set "ROOT=%%~fi"
 
 set "SRC=D:\ac-build\dist\auto-checkin"
 set "OUTDIR=D:\ac-build\dist\setup"
@@ -39,11 +38,11 @@ rem --------------------------------------------------------------- 1) exe
 echo [1/3] building the portable exe (about a minute)...
 echo.
 set "NOPAUSE=1"
-call "%ROOT%\build-exe.cmd"
+call "%ROOT%\dev\build-exe.cmd"
 set "BUILD_RC=%ERRORLEVEL%"
 set "NOPAUSE="
 echo.
-echo       build-exe.cmd exit code: %BUILD_RC%
+echo       dev\build-exe.cmd exit code: %BUILD_RC%
 if not "%BUILD_RC%"=="0" (
   echo.
   echo [X] exe build failed - see the messages above.

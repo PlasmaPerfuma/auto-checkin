@@ -41,6 +41,8 @@ except Exception:
     pass
 
 PID_FILE = os.path.join(paths.LOGS, "autowatch.pid")
+LOCK_FILE = os.path.join(paths.LOGS, "autowatch.lock")
+_LOCK_FH = None
 STATUS_FILE = os.path.join(paths.LOGS, "autowatch-status.json")
 LOG_FILE = os.path.join(paths.LOGS, "autowatch.log")
 
@@ -229,6 +231,34 @@ def read_pid():
         return None
 
 
+def acquire_single_instance():
+    """拿一把进程级独占锁，保证同一时刻只有一个 autowatch 在跑。
+
+    2026-11-05 事故：多个实例并存 → 抢同一个 chrome-profile →
+    互相把浏览器关掉（TargetClosedError）→ 看门狗看 pid 文件以为"不在"，
+    每 5 分钟又拉一个 → 越拉越多。
+    用 msvcrt 文件锁：进程死了系统自动释放，不会留"锁文件还存在"的假状态。
+    """
+    global _LOCK_FH
+    try:
+        os.makedirs(paths.LOGS, exist_ok=True)
+        fh = open(LOCK_FILE, "a+b")
+        import msvcrt
+        try:
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            fh.close()
+            return None
+        fh.seek(0)
+        fh.truncate()
+        fh.write(str(os.getpid()).encode("ascii"))
+        fh.flush()
+        _LOCK_FH = fh
+        return fh
+    except Exception:
+        return None
+
+
 def pid_alive(pid):
     if not pid:
         return False
@@ -322,12 +352,24 @@ def submit(info, token, dry_run=False, place=None):
     lat = lat0 + random.uniform(-0.0002, 0.0002)
     lng = lng0 + random.uniform(-0.0002, 0.0002)
 
+    def _count():
+        if not course:
+            return None
+        try:
+            return cap.record_count(token, course)
+        except Exception:
+            return None
+
+    # 基线记录数：用来判断"服务器到底记没记账"。
+    # 2026-11-05 发现：/sign/scan/gis 成功时**响应体是空的**，只按 resultCode 判会误判成失败，
+    # 白白退回不带定位（用户要求尽量留位置记录）。所以空响应时用记录数 +1 兜底。
+    base = _count()
+
     def _send(label, path, params):
         """发一次请求，返回 (成功?, 说明)。成功判据 = resultCode == 200。"""
         st, body = cap.api_get(path, params, token)
         log(f"    试 {label} → HTTP {st}")
-        if body:
-            log(f"      返回: {body[:260]}")
+        log(f"      返回: {body[:260] if body else '<空>'}")
         code = None
         try:
             code = str(json.loads(body).get("resultCode"))
@@ -339,6 +381,17 @@ def submit(info, token, dry_run=False, place=None):
             return True, f"{label} 返回 200"
         return False, ""
 
+    def _recorded(label):
+        """空响应兜底：连查几次记录数，比基线多就是真记账了。"""
+        if base is None:
+            return False, ""
+        for _ in range(3):
+            time.sleep(0.6)
+            n = _count()
+            if n is not None and n > base:
+                return True, f"{label} 已记账（记录数 {base}→{n}）"
+        return False, ""
+
     # ⭐ 优先走**带定位**的版本（用户要求：尽可能让服务器那边留下带位置/地址的记录）。
     # 网络抖一下、或服务端偶发 50000，不要立刻退化成"不带定位"，先多试两次。
     gis_params = {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "address": addr}
@@ -347,6 +400,10 @@ def submit(info, token, dry_run=False, place=None):
                          f"/sign/scan/gis/{sid}", gis_params)
         if ok:
             return True, note
+        if i in (1, 3):
+            ok, note = _recorded("带定位 /sign/scan/gis")
+            if ok:
+                return True, note
         if i < 3:
             time.sleep(0.8)
 
@@ -843,6 +900,12 @@ def main():
         ap.print_help()
         return 0
 
+    # 单实例闸门：已经有实例在跑就直接退出，绝不并存抢 chrome-profile
+    if acquire_single_instance() is None:
+        other = read_pid()
+        log(f"[!] 已有 autowatch 在跑（PID {other}），本次不启动")
+        return 0
+
     with open(PID_FILE, "w") as f:
         f.write(str(os.getpid()))
     log("=" * 62)
@@ -918,7 +981,10 @@ def main():
         raise
     finally:
         try:
-            os.remove(PID_FILE)
+            # 只删自己的 pid 文件：旧实例退出时绝不能抹掉新实例的身份，
+            # 否则看门狗会一直以为"不在"，每 5 分钟又拉一个新的。
+            if read_pid() == os.getpid():
+                os.remove(PID_FILE)
         except Exception:
             pass
         write_status(state="stopped")
