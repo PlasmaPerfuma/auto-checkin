@@ -131,6 +131,10 @@ def _diagnose(got, reason, rounds, qr_seen, submit_fails, saw_video):
         return ("no_video", "没找到「电脑屏幕」那一路画面",
                 "可能这节课没直播，或者页面结构变了")
     if qr_seen and submit_fails:
+        if all("50000" in (f or "") for f in submit_fails):
+            # 2026-11-13 那节的实际情形：屏幕上是回放/过期页面，码是旧的，不是真点名。
+            return ("rollcall_expired", "画面里的签到码是失效码（服务端一律回 50000）",
+                    "这节课很可能没真的发起点名（回放/过期页面），签到本身没丢")
         return ("submit_failed", "看到了签到码，但提交失败：%s" % submit_fails[-1],
                 "码可能已过期，或接口返回了业务错误")
     if qr_seen:
@@ -361,12 +365,19 @@ def submit(info, token, dry_run=False, place=None):
             return None
 
     # 基线记录数：用来判断"服务器到底记没记账"。
-    # 2026-11-05 发现：/sign/scan/gis 成功时**响应体是空的**，只按 resultCode 判会误判成失败，
-    # 白白退回不带定位（用户要求尽量留位置记录）。所以空响应时用记录数 +1 兜底。
     base = _count()
 
+    # 2026-11-23 查明 /sign/scan/gis 的真实语义：它**不是**"带定位签到"，而是
+    # **给已经存在的那条签到记录补定位**。前端（mobile3 chunk 8221.63ec6226.js）里的顺序是：
+    # 先 signScan 签到成功 → 页面下一轮轮询 initMap() → 地图回调
+    # onComplete 里 signScanGis({signHistoryId, lat, lng, address})，而且 .then(function(){})
+    # 什么都不做 —— 说明这个接口成功时**响应体就是空的**（void 控制器）。
+    # 以前把它当"带定位签到"先连打 3 次：既不可能签到成功，又必然拿到空 body，
+    # 于是每轮白等十几秒、还刷一条「带定位那一路没成功」，最后才退回 signScan。
+    # 正确顺序：先 /sign/scan 签到，成功后再打一次 gis 补定位。
+
     def _send(label, path, params):
-        """发一次请求，返回 (成功?, 说明)。成功判据 = resultCode == 200。"""
+        """发一次请求，返回 (成功?, 说明, resultCode)。成功判据 = resultCode == 200。"""
         st, body = cap.api_get(path, params, token)
         log(f"    试 {label} → HTTP {st}")
         log(f"      返回: {body[:260] if body else '<空>'}")
@@ -377,9 +388,9 @@ def submit(info, token, dry_run=False, place=None):
             pass
         if code == "200":
             if dry_run:
-                return True, f"{label} 返回 200（dry-run 未提交）"
-            return True, f"{label} 返回 200"
-        return False, ""
+                return True, f"{label} 返回 200（dry-run 未提交）", code
+            return True, f"{label} 返回 200", code
+        return False, "", code
 
     def _recorded(label):
         """空响应兜底：连查几次记录数，比基线多就是真记账了。"""
@@ -392,27 +403,52 @@ def submit(info, token, dry_run=False, place=None):
                 return True, f"{label} 已记账（记录数 {base}→{n}）"
         return False, ""
 
-    # ⭐ 优先走**带定位**的版本（用户要求：尽可能让服务器那边留下带位置/地址的记录）。
-    # 网络抖一下、或服务端偶发 50000，不要立刻退化成"不带定位"，先多试两次。
-    gis_params = {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "address": addr}
+    # ① 真正记账的那一步：/sign/scan/{rollCallToken}/{signHistoryId}
+    ok, note, code = False, "", None
     for i in range(1, 4):
-        ok, note = _send(f"带定位 /sign/scan/gis（第 {i} 次）",
-                         f"/sign/scan/gis/{sid}", gis_params)
+        ok, note, code = _send(f"签到 /sign/scan（第 {i} 次）",
+                               f"/sign/scan/{rtok}/{sid}", {})
         if ok:
-            return True, note
-        if i in (1, 3):
-            ok, note = _recorded("带定位 /sign/scan/gis")
-            if ok:
-                return True, note
-        if i < 3:
+            break
+        if code == "50000":
+            # token 不存在 = 这一轮的滚动码已作废（码过期/页面是回放），重试没意义
+            return False, "签到码已失效（50000 rollcall_token 不存在），等下一轮重新抓码"
+        if i == 3:
+            ok2, note2 = _recorded("签到 /sign/scan")
+            if ok2:
+                ok, note = True, note2
+        if not ok and i < 3:
             time.sleep(0.8)
+    if not ok:
+        return False, "签到没成功（/sign/scan 三次都没返回 200）"
 
-    # 兜底：带定位确实不行才用不带定位（这条没有位置信息，尽量少走）
-    log("    [!] 带定位那一路没成功，退回不带定位（这次不会留位置记录）")
-    ok, note = _send("不带定位 /sign/scan", f"/sign/scan/{rtok}/{sid}", {})
-    if ok:
-        return True, note
-    return False, "两种方式都没返回 200"
+    # ② 补定位：签到成功之后再打一次 gis，把位置挂到刚才那条记录上。
+    #    这个接口成功时响应体是空的，不能靠 resultCode 判断；HTTP 200 且没报错就算成功。
+    #    补定位失败绝不影响考勤，只影响「这条记录带不带位置」。
+    if not dry_run:
+        gis_params = {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "address": addr}
+        for i in range(1, 3):
+            try:
+                st, body = cap.api_get(f"/sign/scan/gis/{sid}", gis_params, token)
+            except Exception as e:
+                log(f"    补定位异常 {type(e).__name__}: {str(e)[:120]}")
+                st, body = 0, ""
+            log(f"    补定位 gis（第 {i} 次）→ HTTP {st}，返回: {body[:200] if body else '<空>'}")
+            bad = ""
+            try:
+                bad = str(json.loads(body).get("resultCode") or "")
+            except Exception:
+                bad = ""
+            if st == 200 and bad in ("", "200"):
+                return True, f"{note}；已补定位 {lat:.6f},{lng:.6f}"
+            if bad and bad != "200":
+                log(f"    [!] 补定位被拒 resultCode={bad}，不再重试")
+                break
+            if i < 2:
+                time.sleep(0.8)
+        log("    [!] 定位没补上（签到本身已成功，不影响考勤）")
+        return True, f"{note}；定位没补上"
+    return True, note
 
 
 def _has_course_nav(page):
@@ -734,6 +770,13 @@ def run_window(start, end, sess, dry_run=False):
             last_live = 0.0      # 上次写实时画面的时间
             qr_seen = 0          # 一共看到过几次签到码（用于事后诊断）
             submit_fails = []    # 提交失败的返回说明
+            # 2026-11-27：同一个 signHistoryId 反复被判 50000 时的冷却。
+            # 正常的滚动码竞态（抓到帧后码刚好转了一轮）也会回 50000，但下一帧换了
+            # token 就成功了，所以只"同一 sid"计数；同一 sid 连吃 3 次 50000 就
+            # 认定这一节的码是死码（回放/过期页面），本节不再提交，只继续取样等新码。
+            sid_dead = {}        # sid -> True
+            sid_fail = {}        # sid -> 连续 50000 次数
+            sid_cd = {}          # sid -> 下次允许提交的时刻
             while dt.datetime.now() < end:
                 rounds += 1
                 # 标签页可能被关掉，先确认还活着
@@ -777,7 +820,14 @@ def run_window(start, end, sess, dry_run=False):
                     if not info:
                         continue
                     qr_seen += 1
-                    log(f"  ★ 抓到签到码 signHistoryId={info['signHistoryId']}")
+                    sid = info["signHistoryId"]
+                    if sid in sid_dead:
+                        # 这一节的码已经被判定为死码，别再刷日志、别再打接口
+                        continue
+                    if time.time() < sid_cd.get(sid, 0.0):
+                        # 同一个码刚失败过，冷却 30 秒再试，避免一秒一次地 hammer
+                        continue
+                    log(f"  ★ 抓到签到码 signHistoryId={sid}")
                     with open(os.path.join(paths.OUTPUT, "autowatch-qr.png"), "wb") as f:
                         f.write(png)
                     try:
@@ -795,6 +845,18 @@ def run_window(start, end, sess, dry_run=False):
                         else:
                             log(f"  这次没成：{why}（继续盯）")
                             submit_fails.append(str(why))
+                            if "50000" in str(why):
+                                n = sid_fail.get(sid, 0) + 1
+                                sid_fail[sid] = n
+                                if n >= 3:
+                                    sid_dead[sid] = True
+                                    log(f"  [!] 这个码连续 {n} 次被判失效（{sid[:12]}…），"
+                                        f"判定本节播的是回放/过期页面，本节不再提交")
+                                else:
+                                    sid_cd[sid] = time.time() + 30
+                                    log(f"  同一个码冷却 30 秒再试（第 {n}/3 次）")
+                            else:
+                                sid_cd[sid] = time.time() + 10
                 # 实时画面：每 LIVE_EVERY 秒覆盖写一次；成功那一刻也写一张
                 # （用 tmp + os.replace 原子替换，避免控制台读到半截 PNG）
                 if LIVE_EVERY > 0 and (got or time.time() - last_live >= LIVE_EVERY):

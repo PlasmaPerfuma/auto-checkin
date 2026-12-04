@@ -6,13 +6,13 @@
   1. 打开课程 → 课堂视频新版 → 找到「电脑屏幕」那一路（muted===true），
      用 CSS 把它撑满视口，截图 → 解码出 rollCallToken / signHistoryId
   2. 先读一次 /sign/records 记下当前记录数（作为基线）
-  3. 依次试两种签到接口，**每试完都回读一次记录**，看记录数有没有增加：
-       A. GET /sign/scan/gis/{sid}?lat=&lng=&address=   （带定位）
-       B. GET /sign/scan/{token}/{sid}                  （不带定位）
-     一旦记录数增加就停手，不再试下一种。
+  3. 依次打两个接口，**每打完都回读一次记录**，看记录数有没有增加：
+       A. GET /sign/scan/{token}/{sid}                 （真·签到，记账的是它）
+       B. GET /sign/scan/gis/{sid}?lat=&lng=&address=  （签到成功后补定位，响应体通常为空）
+     2026-11-23 起按这个顺序：以前把 gis 当「带定位签到」先打，是错的。
   4. 全程把请求 URL、返回原文、记录数变化写进 checkin-capture.log
 
-注意：A 成功后不会再去试 B，避免重复记录。
+注意：签到成功才补定位；定位补不上不影响考勤。
 
 用法：python app\\main.py capture（参数见下方说明）
 """
@@ -428,28 +428,28 @@ def main():
         base_n = record_count(token, course)
         log(f"当前签到记录数（基线）: {base_n}")
 
-        plan = [
-            ("A 带定位 /sign/scan/gis",
-             f"/sign/scan/gis/{sid}",
-             {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "address": args.address}),
-            ("B 不带定位 /sign/scan",
-             f"/sign/scan/{rtok}/{sid}", {}),
-        ]
-        for label, path, params in plan:
+        # 2026-11-23 查明：/sign/scan/gis 不是「带定位签到」，而是给已存在的签到记录
+        # 补定位（前端 signScan 成功后才调它，且成功时响应体为空）。所以必须先签到。
+        log("-" * 70)
+        log("① 签到 /sign/scan")
+        st, body = api_get(f"/sign/scan/{rtok}/{sid}", {}, token)
+        log(f"  HTTP {st}")
+        log(f"  返回: {body[:400]}")
+        time.sleep(1.2)
+        n = record_count(token, course)
+        log(f"  记录数: {base_n} -> {n}")
+        if n is not None and base_n is not None and n > base_n:
+            log(f"  ★★ 签到成功！（记录数 +{n - base_n}）")
             log("-" * 70)
-            log(f"试 {label}")
-            st, body = api_get(path, params, token)
+            log("② 补定位 /sign/scan/gis（成功时响应体是空的，属正常）")
+            st, body = api_get(f"/sign/scan/gis/{sid}",
+                               {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}",
+                                "address": args.address}, token)
             log(f"  HTTP {st}")
-            log(f"  返回: {body[:400]}")
-            time.sleep(1.2)
-            n = record_count(token, course)
-            log(f"  记录数: {base_n} -> {n}")
-            if n is not None and base_n is not None and n > base_n:
-                log(f"  ★★ 签到成功！（记录数 +{n - base_n}）后面的方案不再执行")
-                break
+            log(f"  返回: {body[:400] if body else '<空>'}")
         else:
             log("-" * 70)
-            log("两种都没让记录数增加。把这份日志发我，我按返回内容继续调。")
+            log("签到没让记录数增加。把这份日志发我，我按返回内容继续调。")
 
         try:
             ctx.close()
