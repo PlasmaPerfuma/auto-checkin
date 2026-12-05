@@ -55,6 +55,22 @@ def main():
         pg.wait_for_timeout(700)
         pg.screenshot(path=os.path.join(out, "ui-drawer.png"))
         print("抽屉打开:", pg.eval_on_selector("#drawerAdd", 'e => e.classList.contains("open")'))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+
+        # 展开第一张卡片的详情区
+        pg.click(".ccard .ccard-more")
+        pg.wait_for_timeout(400)
+        pg.screenshot(path=os.path.join(out, "ui-card.png"))
+        print("卡片展开:", pg.eval_on_selector("#allRows .ccard", 'e => e.classList.contains("open")'))
+
+        # 就地编辑：点「时间」应变成 下拉+输入框，Esc 撤销
+        pg.click('.ccard .v[data-f="time"]')
+        pg.wait_for_timeout(300)
+        print("时间编辑器出现:", pg.eval_on_selector_all('.ccard .v[data-f="time"] select', "e => e.length"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+        print("Esc 后恢复成文本:", pg.eval_on_selector('.ccard .v[data-f="time"]', "e => e.textContent"))
         print("前端报错:", errs or "无")
         b.close()
     print("图在", out)

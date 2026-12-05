@@ -111,6 +111,51 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .row-del:active{transform:translateY(-50%) scale(.9)}
 .row-del svg{width:14px;height:14px}
 
+/* ---- 课程管理：卡片（比「行」多一层可展开区）---- */
+.ccard{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--r-row);
+  transition:border-color .15s,box-shadow .15s,background .15s;
+}
+.ccard:hover{border-color:#D8DEE4;box-shadow:0 1px 3px rgba(16,24,40,.05)}
+.ccard.unchecked{background:#FAFBFB}
+.ccard-head{display:flex;align-items:center;gap:12px;padding:13px 14px 11px}
+.ccard-name{
+  flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--t1);
+  border-radius:6px;padding:2px 6px;margin:-2px -6px;cursor:text;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.ccard-name:hover{background:var(--line-soft)}
+.ccard-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 30px;
+  padding:0 14px 13px 44px;
+}
+.kv{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px;line-height:20px}
+.kv .k{flex:none;width:56px;color:var(--t3)}
+.kv .v{
+  flex:1;min-width:0;color:var(--t2);border-radius:5px;padding:1px 5px;margin:-1px -5px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+/* 能改的字段：鼠标移上去给底色，明确「这里可以点」 */
+.kv .v[data-f]{cursor:text}
+.kv .v[data-f]:hover{background:var(--line-soft);color:var(--t1)}
+.kv .v.none{color:var(--t3)}
+.kv .v .inp{width:100%;height:22px;font-size:12.5px}
+.kv .v .time-edit{display:flex;gap:6px;align-items:center}
+.kv .v .time-edit .inp{width:auto}
+.ccard-more{
+  flex:none;height:26px;padding:0 9px;border-radius:6px;font-size:12px;color:var(--t3);
+  display:inline-flex;align-items:center;gap:5px;
+}
+.ccard-more:hover{background:var(--line-soft);color:var(--t1)}
+.ccard-more .ar{transition:transform .18s;font-size:10px}
+.ccard.open .ccard-more .ar{transform:rotate(180deg)}
+.ccard-body{display:none;border-top:1px dashed var(--line);padding:11px 14px 13px 44px}
+.ccard.open .ccard-body{display:block}
+.ccard-body .kv{margin-bottom:5px}
+.del-line{display:flex;align-items:center;gap:12px;margin-top:10px}
+.link-danger{font-size:12.5px;color:var(--danger);padding:4px 9px;border-radius:6px}
+.link-danger:hover{background:#FDEDED}
+
 /* ---- 底部操作栏 ---- */
 .actionbar{
   height:60px;flex:none;display:flex;align-items:center;gap:10px;
@@ -831,34 +876,49 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
         return;
       }
       box.innerHTML = list.map(function (c) {
-        var sub = "ID " + (c.courseId == null ? "缺失" : c.courseId)
-          + " · " + c.day + " 第 " + (c.periods || []).join("-") + " 课时"
-          + " · " + (c.weeks || "") + " 周"
-          + (c.room ? " · " + c.room : "");
-        var placeTxt = c.address ? esc(c.address) : "用全局地点";
-        var placeCls = c.address ? "place" : "place place-none";
-        var sub2 = '地点：<span class="' + placeCls + '" data-idx="' + c.index
-          + '" data-addr="' + esc(c.address || "") + '">' + placeTxt + '</span>'
-          + '<span style="color:#9AA4AE">（点一下可改）</span>';
         var pill = c.enabled
           ? '<span class="pill live"><i class="dot"></i>已启用</span>'
           : '<span class="pill idle"><i class="dot"></i>已停用</span>';
-        return '<div class="row' + (c.enabled ? "" : " unchecked")
+        var addr = c.address ? esc(c.address) : "用全局地点";
+        var addrCls = c.address ? "v" : "v none";
+        var isOpen = !!openCards[c.index];
+        // 能改的四项（名称/时间/周次/教室/地点）都带 data-f，鼠标移上去有底色、点一下变输入框；
+        // 不能改的（课程 ID）放展开区里，别让它在首屏抢注意力。
+        return '<div class="ccard' + (c.enabled ? "" : " unchecked") + (isOpen ? " open" : "")
           + '" data-idx="' + c.index + '">'
+          + '<div class="ccard-head">'
           + '<div class="cb' + (c.enabled ? " on" : "") + '" role="checkbox" tabindex="0"'
           + ' aria-checked="' + (c.enabled ? "true" : "false") + '">'
           + '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.6 9.4l2.9 2.9 5.9-6.4"/></svg>'
           + '</div>'
-          + '<div class="row-main">'
-          + '<div class="row-title">' + esc(c.course) + '</div>'
-          + '<div class="row-sub">' + esc(sub) + '</div>'
-          + '<div class="row-sub">' + sub2 + '</div>'
+          + '<div class="ccard-name" data-f="name" title="点一下改课程名">' + esc(c.course) + '</div>'
+          + pill
+          + '<button class="ccard-more" data-act="toggle" title="展开/收起">'
+          + '<span>详情</span><span class="ar">▼</span></button>'
           + '</div>'
-          + '<div class="row-meta">' + pill + '</div>'
-          + '<button class="row-del" title="从课表里删掉这一节" data-idx="' + c.index + '">'
-          + '<svg viewBox="0 0 24 24"><path d="M3 6h18"/>'
-          + '<path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>'
-          + '<path d="M10 11v6"/><path d="M14 11v6"/></svg></button>'
+          + '<div class="ccard-grid">'
+          + '<div class="kv"><span class="k">时间</span>'
+          + '<span class="v" data-f="time" title="点一下改星期和节次">' + esc(c.day + " 第 "
+            + (c.periods || []).join("-") + " 节") + '</span></div>'
+          + '<div class="kv"><span class="k">周次</span>'
+          + '<span class="v" data-f="weeks" title="点一下改周次">' + esc((c.weeks || "") + " 周")
+          + '</span></div>'
+          + '<div class="kv"><span class="k">教室</span>'
+          + '<span class="v" data-f="room" title="点一下改教室">'
+          + esc(c.room || "未填") + '</span></div>'
+          + '<div class="kv"><span class="k">签到地点</span>'
+          + '<span class="' + addrCls + '" data-f="address" title="点一下改签到地点">'
+          + addr + '</span></div>'
+          + '</div>'
+          + '<div class="ccard-body">'
+          + '<div class="kv"><span class="k">课程 ID</span>'
+          + '<span class="v">' + (c.courseId == null ? "缺失（重新发现课程可补）" : c.courseId)
+          + '</span></div>'
+          + '<div class="del-line">'
+          + '<button class="link-danger" data-act="del">从课表里删掉这一节</button>'
+          + '<span class="hint">只是暂时不想签，用左边的勾选框即可</span>'
+          + '</div>'
+          + '</div>'
           + '</div>';
       }).join("");
       box.scrollTop = keepTop;
@@ -867,51 +927,166 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     });
   }
 
-  /* ========== 每门课的签到地点：点一下就改 ========== */
-  function startEditPlace(sp) {
-    if (sp.querySelector("input")) return;
-    var idx = sp.getAttribute("data-idx");
-    var cur = sp.getAttribute("data-addr") || "";
-    sp.innerHTML = '<input class="inp place-edit" style="width:320px" spellcheck="false">';
-    var inp = sp.querySelector("input");
+  /* ========== 卡片展开/收起 ========== */
+  var openCards = {};        // index -> true，重绘后保持展开状态
+
+  /* ========== 字段就地编辑：点一下变输入框，回车存、Esc 撤 ========== */
+  var FIELD_SPEC = {
+    name: {
+      tip: "课程名不能为空",
+      patch: function (v) { return { course: v }; },
+      text: function (c) { return c.course; },
+      empty: function (v) { return !v; }
+    },
+    weeks: {
+      tip: "周次不能为空，例如 1-16 或 2,4,6",
+      patch: function (v) { return { weeks: v }; },
+      text: function (c) { return (c.weeks || "") + " 周"; },
+      empty: function (v) { return !v; }
+    },
+    room: {
+      patch: function (v) { return { room: v }; },
+      text: function (c) { return c.room || "未填"; },
+      empty: function () { return false; }
+    },
+    address: {
+      patch: function (v) { return { address: v }; },
+      text: function (c) { return c.address || "用全局地点"; },
+      empty: function () { return false; }
+    }
+  };
+
+  function cardOf(el) { return el.closest(".ccard"); }
+  function cardIndex(el) { return Number(cardOf(el).getAttribute("data-idx")); }
+  function cardMeta(el) {
+    var i = cardIndex(el);
+    return (allClasses || []).filter(function (c) { return c.index === i; })[0] || null;
+  }
+
+  function editText(el, field) {
+    if (el.querySelector("input")) return;
+    var spec = FIELD_SPEC[field];
+    var c = cardMeta(el);
+    if (!c) return;
+    var cur = (field === "address" ? (c.address || "")
+      : field === "room" ? (c.room || "") : String(spec.text(c)).replace(/ 周$/, ""));
+    var old = el.textContent;
+    var oldCls = el.className;
+    el.innerHTML = '<input class="inp" spellcheck="false">';
+    var inp = el.querySelector("input");
     inp.value = cur;
     inp.focus();
     inp.select();
-    var finished = false;
-    function showPlace(addr) {
-      sp.className = addr ? "place" : "place place-none";
-      sp.setAttribute("data-addr", addr);
-      sp.textContent = addr || "用全局地点";
-    }
-    function commit(save) {
-      if (finished) return;
-      finished = true;
+    var done = false;
+    function finish(save) {
+      if (done) return;
+      done = true;
       var v = inp.value.trim();
-      if (!save) { showPlace(cur); return; }
-      cmd("schedule.update", { index: Number(idx), patch: { address: v } })
-        .then(function () {
-          // 只改这一行的显示，不重排整个列表 → 滚动位置完全不动
-          showPlace(v);
-          toast(v ? "地点已更新" : "已改回用全局地点");
+      function restore() { el.className = oldCls; el.textContent = old; }
+      if (!save || v === cur) { restore(); return; }
+      if (spec.empty(v)) { restore(); toast(spec.tip, true); return; }
+      var patch = {};
+      patch[field] = v;
+      cmd("schedule.update", { index: c.index, patch: patch })
+        .then(function (d) {
+          var nc = d["class"] || {};
+          // 只改这一格，不重排整个列表 → 滚动位置和展开状态都不动
+          if (field === "address") el.className = nc.address ? "v" : "v none";
+          else el.className = "v";
+          el.textContent = spec.text(
+            { course: nc.course, weeks: nc.weeks, room: nc.room, address: nc.address });
+          if (nc.course !== undefined) c.course = nc.course;
+          if (nc.weeks !== undefined) c.weeks = nc.weeks;
+          if (nc.room !== undefined) c.room = nc.room;
+          if (nc.address !== undefined) c.address = nc.address;
+          toast(field === "name" ? "课程名已更新" : field === "weeks" ? "周次已更新"
+            : field === "room" ? "教室已更新" : (v ? "地点已更新" : "已改回用全局地点"));
         })
-        .catch(function (e) {
-          showPlace(cur);
-          toast(e.message, true);
-        });
+        .catch(function (e) { restore(); toast(e.message, true); });
     }
     inp.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); commit(true); }
-      if (e.key === "Escape") { e.preventDefault(); commit(false); }
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
     });
-    inp.addEventListener("blur", function () { commit(true); });
+    inp.addEventListener("blur", function () { finish(true); });
+  }
+
+  /* 时间 = 星期 + 节次，两个控件一起改，所以单独一个编辑器 */
+  var DAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  function editTime(el) {
+    if (el.querySelector("select")) return;
+    var c = cardMeta(el);
+    if (!c) return;
+    var old = el.textContent;
+    var wrap = document.createElement("span");
+    wrap.className = "time-edit";
+    var sel = document.createElement("select");
+    sel.className = "inp";
+    DAYS.forEach(function (d) { sel.add(new Option(d, d)); });
+    sel.value = c.day;
+    var inp = document.createElement("input");
+    inp.className = "inp";
+    inp.style.width = "74px";
+    inp.placeholder = "如 3,4";
+    inp.value = (c.periods || []).join(",");
+    wrap.appendChild(sel);
+    wrap.appendChild(inp);
+    el.textContent = "";
+    el.appendChild(wrap);
+    (sel.focus ? sel : inp).focus();
+
+    var done = false;
+    function finish(save) {
+      if (done) return;
+      done = true;
+      var ps = inp.value.split(/[,，\s]+/).filter(Boolean).map(Number);
+      function restore() { el.textContent = old; }
+      if (!save || (sel.value === c.day && ps.join(",") === (c.periods || []).join(","))) {
+        restore();
+        return;
+      }
+      cmd("schedule.update", { index: c.index, patch: { day: sel.value, periods: ps } })
+        .then(function (d) {
+          var nc = d["class"] || {};
+          c.day = nc.day;
+          c.periods = nc.periods;
+          el.textContent = nc.day + " 第 " + (nc.periods || []).join("-") + " 节";
+          toast("时间已更新");
+        })
+        .catch(function (e) { restore(); toast(e.message, true); });
+    }
+    sel.addEventListener("change", function () { finish(true); });
+    // 监听挂在 wrap 上（不是 el）：恢复/提交后 wrap 整个被移除，监听跟着消失，不会越积越多。
+    // Escape 必须在这里接：焦点在下拉框上时，浏览器只想关下拉，不管我们的编辑器。
+    wrap.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+      else if (e.key === "Enter" && e.target === inp) { e.preventDefault(); finish(true); }
+    });
+    // 点别处就算保存：延后一点，别在「从 select 跳回 input」时误判为离开
+    wrap.addEventListener("focusout", function () {
+      setTimeout(function () {
+        if (el.contains(wrap) && !wrap.contains(document.activeElement)) finish(true);
+      }, 150);
+    });
   }
 
   document.getElementById("allRows").addEventListener("click", function (ev) {
     var t = ev.target;
-    while (t && t !== this && !(t.classList && t.classList.contains("place"))) {
-      t = t.parentNode;
+    var more = t.closest(".ccard-more");
+    if (more) {
+      var card = more.closest(".ccard");
+      var idx = Number(card.getAttribute("data-idx"));
+      var open = card.classList.toggle("open");
+      openCards[idx] = open;
+      return;
     }
-    if (t && t.classList && t.classList.contains("place")) startEditPlace(t);
+    var del = t.closest('[data-act="del"]');
+    if (del) { removeAt(del.closest(".ccard")); return; }
+    var f = t.closest("[data-f]");
+    if (!f) return;
+    var kind = f.getAttribute("data-f");
+    if (kind === "time") editTime(f);
+    else if (FIELD_SPEC[kind]) editText(f, kind);
   });
 
   /* ========== 首次配置：账号 / 课程库 / 加课 ========== */
@@ -1061,7 +1236,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
         cb.classList.toggle("on", want);
         cb.setAttribute("aria-checked", want ? "true" : "false");
         row.classList.toggle("unchecked", !want);
-        var pill = row.querySelector(".row-meta .pill");
+        var pill = row.querySelector(".row-meta .pill, .ccard-head .pill");
         if (pill) {
           pill.className = "pill " + (want ? "live" : "idle");
           pill.innerHTML = '<i class="dot"></i>' + (want ? "已启用" : "已停用");
@@ -1079,16 +1254,16 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   function bindRows(container) {
     container.addEventListener("click", function (e) {
       var del = e.target.closest(".row-del");
-      if (del) { e.stopPropagation(); removeAt(del.closest(".row")); return; }
+      if (del) { e.stopPropagation(); removeAt(del.closest(".row, .ccard")); return; }
       var cb = e.target.closest(".cb");
-      if (cb) { toggleAt(cb.closest(".row")); return; }
+      if (cb) { toggleAt(cb.closest(".row, .ccard")); return; }
     });
     container.addEventListener("keydown", function (e) {
       if (e.key !== " " && e.key !== "Enter") return;
       var cb = e.target.closest(".cb");
       if (!cb) return;
       e.preventDefault();
-      toggleAt(cb.closest(".row"));
+      toggleAt(cb.closest(".row, .card"));
     });
   }
 
