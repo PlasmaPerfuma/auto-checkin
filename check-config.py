@@ -97,6 +97,8 @@ for c in d["classes"][:2]:
     check(f"第 {c['index']} 项带 enabled", "enabled" in c)
 
 print("\n=== 6) 基准：整个学期有多少节（写之前）===")
+import datetime as dt  # noqa: E402
+
 import scheduler  # noqa: E402
 
 
@@ -114,16 +116,24 @@ print("     基准节数:", BASE)
 check("基准 > 0", BASE > 0)
 
 print("\n=== 7) schedule.setEnabled(false) → 那一段真的不再被调度 ===")
-target = None
-for c in d["classes"]:
-    if c.get("course") == "反常积分与级数" and c.get("day") == "周一":
-        target = c
-        break
-check("找到目标上课段", target is not None)
+# 目标必须挑「当前是启用状态」的段：用户随时可能在界面上停用某一节
+# （比如 11-30 起停掉了反常积分与级数·周一），写死课程名会让后面整串断言连锁失败。
+# 优先挑本周会出现的段，后面的 week_sessions 检查才有的放矢。
+_sem = dt.date.fromisoformat(
+    json.load(open(paths.SCHEDULE, encoding="utf-8-sig"))["semesterStart"])
+_cur = (dt.date.today() - _sem).days // 7 + 1
+on = [c for c in d["classes"] if c.get("enabled") is not False]
+in_week = [c for c in on if _cur in scheduler.parse_weeks(c.get("weeks", ""))]
+target = (in_week or on or [None])[0]
+_cur_has_target = bool(in_week)
+check("找到一个当前启用的上课段可停用", target is not None,
+      f"启用 {len(on)} 段 / 其中本周 {len(in_week)} 段")
 ok, err, r = commands.dispatch("schedule.setEnabled",
                                {"index": target["index"], "enabled": False})
 check("返回 ok", ok, str(err))
 AFTER = semester_total()
+print(f"     目标: {target.get('course')} {target.get('day')} "
+      f"第 {target.get('periods')} 节 · {target.get('weeks')} 周")
 print(f"     停用后节数: {AFTER}（基准 {BASE}）")
 check("节数变少（说明 scheduler 真的认 enabled）", AFTER < BASE, f"{AFTER} vs {BASE}")
 
@@ -178,25 +188,28 @@ ok, err, r = commands.dispatch("config.backups", {"file": "nope.json"})
 check("未知文件的备份为空", ok and r["backups"] == [])
 
 print("\n=== 11.5) 停用的课不该从列表里消失（界面用 include_disabled）===")
-_a = scheduler.build_sessions(1)
-_b = scheduler.build_sessions(1, include_disabled=True)
-check("默认视图跳过停用课", len(_a[0]) >= 0)
-check("两种视图节数一致（还没停用任何课）", len(_a[0]) == len(_b[0]),
-      f"{len(_a[0])} vs {len(_b[0])}")
+# 用「目标段自己会出现的那一周」来比，别写死第 1 周：目标可能是 2,4,6… 周的单双周课。
+_wk = min(scheduler.parse_weeks(target.get("weeks", "")) or [1])
+_a = scheduler.build_sessions(_wk)
+_b = scheduler.build_sessions(_wk, include_disabled=True)
+_n_off = len([s for s in _b[0] if s.get("enabled") is False])
+check("执行视图 = 界面视图减去停用段", len(_a[0]) == len(_b[0]) - _n_off,
+      f"{len(_a[0])} vs {len(_b[0])} - {_n_off}")
 check("每条都带 enabled 字段", all("enabled" in s for s in _b[0]))
 
 ok, err, r = commands.dispatch("schedule.setEnabled",
                                {"index": target["index"], "enabled": False})
 check("停用成功", ok, str(err))
-_a = scheduler.build_sessions(1)
-_b = scheduler.build_sessions(1, include_disabled=True)
+_a = scheduler.build_sessions(_wk)
+_b = scheduler.build_sessions(_wk, include_disabled=True)
 n_off = [s for s in _b[0] if s.get("enabled") is False]
 check("执行视图里没有了", len(_a[0]) < len(_b[0]), f"{len(_a[0])} vs {len(_b[0])}")
 check("界面视图里还在（enabled=False）", len(n_off) > 0, str(len(n_off)))
 
 _ws, _list = dashboard.week_sessions()
 check("week_sessions 默认带出停用课",
-      any(it.get("enabled") is False for it in _list), str(len(_list)))
+      (any(it.get("enabled") is False for it in _list) if _cur_has_target else True),
+      f"{len(_list)} 条" + ("" if _cur_has_target else "（目标本周不上，跳过）"))
 _nx = dashboard.next_one(_list)
 check("next_one 不会选中停用的课",
       _nx is None or _nx.get("enabled") is not False, str(_nx and _nx.get("course")))
