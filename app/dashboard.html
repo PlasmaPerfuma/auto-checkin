@@ -155,6 +155,20 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .del-line{display:flex;align-items:center;gap:12px;margin-top:10px}
 .link-danger{font-size:12.5px;color:var(--danger);padding:4px 9px;border-radius:6px}
 .link-danger:hover{background:#FDEDED}
+/* 展开区里的签到记录：结构化表格，不贴原始日志 */
+.hist{margin-top:11px;border-top:1px dashed var(--line);padding-top:10px}
+.hist-head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+.hist-head .k{font-size:12px;color:var(--t3)}
+.hrow{
+  display:grid;grid-template-columns:62px 62px 64px minmax(0,1fr);
+  align-items:center;gap:8px;padding:4px 0;font-size:12.5px;color:var(--t2);
+}
+.hrow + .hrow{border-top:1px solid var(--line-soft)}
+.hrow.hhead{font-size:11.5px;color:var(--t4);padding-bottom:2px}
+.hrow .ok{color:var(--ok)}
+.hrow .bad{color:var(--danger)}
+.hrow .why{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-empty{font-size:12.5px;color:var(--t4)}
 
 /* ---- 底部操作栏 ---- */
 .actionbar{
@@ -918,10 +932,22 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
           + '<button class="link-danger" data-act="del">从课表里删掉这一节</button>'
           + '<span class="hint">只是暂时不想签，用左边的勾选框即可</span>'
           + '</div>'
+          + '<div class="hist">'
+          + '<div class="hist-head"><span class="k">签到记录</span>'
+          + '<span class="hint">只显示这一天的这一节</span></div>'
+          + '<div class="hist-body">' + (isOpen ? (histCache[c.index] || '<div class="hist-empty">读取中…</div>')
+            : '<div class="hist-empty">展开时读取</div>') + '</div>'
+          + '</div>'
           + '</div>'
           + '</div>';
       }).join("");
       box.scrollTop = keepTop;
+      // 重绘后，之前展开着的卡片要保持展开，并把记录重新挂上
+      Object.keys(openCards).forEach(function (k) {
+        if (!openCards[k]) return;
+        var el = box.querySelector('.ccard[data-idx="' + k + '"]');
+        if (el) loadHist(el, Number(k));
+      });
     }).catch(function (e) {
       box.innerHTML = '<div class="empty">读不到课表：' + esc(e.message) + '</div>';
     });
@@ -929,6 +955,57 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 
   /* ========== 卡片展开/收起 ========== */
   var openCards = {};        // index -> true，重绘后保持展开状态
+  var histCache = {};        // index -> 已渲染好的记录表（展开时按需取，别每次重绘都打后端）
+
+  /* ========== 展开区里的签到记录（结构化，不贴日志） ========== */
+  function weekdayOf(at) {
+    var d = new Date(String(at || "").replace(/-/g, "/"));
+    if (isNaN(d.getTime())) return "";
+    return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
+  }
+
+  function histHtml(items, c) {
+    if (!items.length) {
+      return '<div class="hist-empty">还没有这一节的记录——第一次监控之后才会出现</div>';
+    }
+    var head = '<div class="hrow hhead"><span>日期</span><span>周次</span>'
+      + '<span>结果</span><span>说明</span></div>';
+    var rows = items.map(function (r) {
+      var d = String(r.at || "").slice(5, 10);
+      var wk = r.week ? "第 " + r.week + " 周" : "—";
+      var why = r.ok ? (r.advice || "") : (r.why || "");
+      return '<div class="hrow">'
+        + '<span>' + esc(d) + '</span>'
+        + '<span>' + esc(wk) + '</span>'
+        + '<span class="' + (r.ok ? "ok" : "bad") + '">' + (r.ok ? "已签到" : "没签上") + '</span>'
+        + '<span class="why" title="' + esc(r.why || "") + '">' + esc(why) + '</span>'
+        + '</div>';
+    }).join("");
+    return head + rows;
+  }
+
+  function loadHist(card, idx) {
+    var box = card.querySelector(".hist-body");
+    if (!box) return;
+    if (histCache[idx]) { box.innerHTML = histCache[idx]; return; }
+    box.innerHTML = '<div class="hist-empty">读取中…</div>';
+    var c = (allClasses || [])[idx] || {};
+    var args = { limit: 40 };
+    if (c.courseId != null) args.courseId = String(c.courseId);
+    else args.course = c.course || "";
+    cmd("history.list", args).then(function (r) {
+      var items = (r.items || []).filter(function (x) {
+        // 同名课程可能排了两节（比如高代周二/周四），记录按星期几再分一次
+        return !c.day || !weekdayOf(x.at) || weekdayOf(x.at) === c.day;
+      });
+      histCache[idx] = histHtml(items, c);
+      box.innerHTML = histCache[idx];
+      var hint = card.querySelector(".hist-head .hint");
+      if (hint) hint.textContent = items.length ? "共 " + items.length + " 条 · 新的在前" : "还没有记录";
+    }).catch(function (e) {
+      box.innerHTML = '<div class="hist-empty">读不到记录：' + esc(e.message) + '</div>';
+    });
+  }
 
   /* ========== 字段就地编辑：点一下变输入框，回车存、Esc 撤 ========== */
   var FIELD_SPEC = {
@@ -1078,6 +1155,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       var idx = Number(card.getAttribute("data-idx"));
       var open = card.classList.toggle("open");
       openCards[idx] = open;
+      if (open) loadHist(card, idx);
       return;
     }
     var del = t.closest('[data-act="del"]');
@@ -1331,6 +1409,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   });
 
   document.getElementById("btnReloadAll").addEventListener("click", function () {
+    histCache = {};          // 重新读取 = 连签到记录也重取，别拿缓存糊弄
     loadAllCourses();
     toast("已重新读取");
   });

@@ -132,6 +132,48 @@ def _state_get(args):
     }
 
 
+@command("history.list", "按课程取签到记录（界面里每节课的展开区用）",
+         {"course": "课程名（可选，精确匹配）",
+          "courseId": "课程 ID（可选，优先于 course）",
+          "limit": "最多返回几条，默认 50"})
+def _history_list(args):
+    d = _d()
+    hist = d.read_json(d.paths.LOGS + "/session-history.json", []) or []
+    if not isinstance(hist, list):
+        hist = []
+    cid = str(args.get("courseId") or "").strip()
+    name = str(args.get("course") or "").strip()
+    if cid:
+        hist = [r for r in hist if str(r.get("courseId") or "") == cid]
+    elif name:
+        hist = [r for r in hist if str(r.get("course") or "") == name]
+    try:
+        limit = int(args.get("limit") or 50)
+    except Exception:
+        limit = 50
+    limit = max(1, min(limit, 400))
+    total = len(hist)
+    # 新的在前：界面里最先看到的是最近几周
+    items = list(reversed(hist))[:limit]
+    # 老记录没有 week 字段（那时候还没记），按学期开始日补上，界面里就是统一的「第 N 周」
+    sem = None
+    try:
+        s = d.read_json(d.paths.SCHEDULE, {}) or {}
+        sem = d.dt.date.fromisoformat(s["semesterStart"])
+    except Exception:
+        sem = None
+    if sem is not None:
+        for r in items:
+            if r.get("week"):
+                continue
+            try:
+                day = d.dt.date.fromisoformat(str(r.get("at", ""))[:10])
+                r["week"] = (day - sem).days // 7 + 1
+            except Exception:
+                r["week"] = None
+    return {"items": items, "total": total, "shown": len(items)}
+
+
 @command("autowatch.status", "只看常驻签到的进程状态", {"": "无参数"})
 def _aw_status(args):
     d = _d()

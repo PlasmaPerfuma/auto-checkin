@@ -183,9 +183,17 @@ def write_session_result(course, course_id, window, got, reason, rounds,
             "rounds": rounds,
             "qrSeen": qr_seen,
         }
+        # 教学周：一个学期就十几周，界面里按周回看"哪几节没签上"时要靠它。
+        # 读不到 schedule.json 就留空，不影响签到本身。
+        try:
+            _s = json.load(open(paths.SCHEDULE, encoding="utf-8-sig"))
+            rec["week"] = (dt.date.today()
+                           - dt.date.fromisoformat(_s["semesterStart"])).days // 7 + 1
+        except Exception:
+            rec["week"] = None
         json.dump(rec, open(SESSION_RESULT, "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
-        # 再往历史里追加一条（只留最近 30 条）：
+        # 再往历史里追加一条（留最近 400 条 ≈ 四个学期，够界面上按课程回看）：
         # 只看"最后一节"不够用——想回答"这周到底哪几节没签上"就得有历史。
         try:
             hist = []
@@ -197,7 +205,7 @@ def write_session_result(course, course_id, window, got, reason, rounds,
             if not isinstance(hist, list):
                 hist = []
             hist.append(rec)
-            hist = hist[-30:]
+            hist = hist[-400:]
             json.dump(hist, open(SESSION_HISTORY, "w", encoding="utf-8"),
                       ensure_ascii=False, indent=1)
         except Exception:
