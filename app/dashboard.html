@@ -100,48 +100,59 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .pill.wait{background:#FFF6E8;color:var(--warn)}
 .pill.idle{background:var(--line-soft);color:var(--t3)}
 
-/* 行尾删除按钮：平时隐藏，鼠标移到这一行才出现（MaaEnd 的做法） */
+/* 行尾删除按钮：平时隐藏，鼠标移到这张卡片才出现（MaaEnd 的做法）
+   锚在头部（top:10px），卡片展开变高时它不会跑到中间去 */
 .row-del{
-  position:absolute;right:10px;top:50%;transform:translateY(-50%);
+  position:absolute;right:8px;top:10px;
   width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
   color:var(--t3);opacity:0;pointer-events:none;transition:all .15s;
 }
-.row:hover .row-del{opacity:1;pointer-events:auto}
+.ccard:hover .row-del{opacity:1;pointer-events:auto}
 .row-del:hover{background:#FDEDED;color:var(--danger)}
-.row-del:active{transform:translateY(-50%) scale(.9)}
+.row-del:active{transform:scale(.9)}
 .row-del svg{width:14px;height:14px}
 
 /* ---- 课程管理：卡片（比「行」多一层可展开区）---- */
 .ccard{
+  position:relative;
   background:var(--card);border:1px solid var(--line);border-radius:var(--r-row);
   transition:border-color .15s,box-shadow .15s,background .15s;
 }
 .ccard:hover{border-color:#D8DEE4;box-shadow:0 1px 3px rgba(16,24,40,.05)}
 .ccard.unchecked{background:#FAFBFB}
-.ccard-head{display:flex;align-items:center;gap:12px;padding:13px 14px 11px}
+/* 头行固定 46px：本周课表和管理列表用同一套卡片，勾选框的相对高度才能对齐 */
+.ccard-head{display:flex;align-items:center;gap:12px;height:46px;padding:0 14px}
 .ccard-name{
   flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--t1);
   border-radius:6px;padding:2px 6px;margin:-2px -6px;cursor:text;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .ccard-name:hover{background:var(--line-soft)}
+/* 点开改名字时输入框不能把卡片顶高 */
+.ccard-name .inp{height:26px;font-size:15px;font-weight:600;padding:0 6px}
+/* 一行五个字段：标签在上、数据在下，整排对齐（两个列表共用这套列宽） */
 .ccard-grid{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 30px;
-  padding:0 14px 13px 44px;
+  display:grid;grid-template-columns:70px 100px 178px 130px minmax(150px,1fr);
+  gap:0 18px;padding:0 14px 12px 44px;align-items:start;
 }
-.kv{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px;line-height:20px}
-.kv .k{flex:none;width:56px;color:var(--t3)}
+.kv{display:flex;flex-direction:column;gap:1px;min-width:0}
+.kv .k{flex:none;font-size:11px;line-height:15px;color:var(--t4);letter-spacing:.2px}
 .kv .v{
-  flex:1;min-width:0;color:var(--t2);border-radius:5px;padding:1px 5px;margin:-1px -5px;
+  min-width:0;min-height:20px;line-height:20px;font-size:12.5px;color:var(--t2);
+  border-radius:5px;padding:0 5px;margin:0 -5px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
+/* 时间是最重要的信息，比其它字段更显眼 */
+.kv .v.strong{font-size:13px;font-weight:600;color:var(--t1)}
+/* 本周课表里的签到结果 */
+.kv .v.ok{color:#008B45}
+.kv .v.bad{color:#C5282D}
 /* 能改的字段：鼠标移上去给底色，明确「这里可以点」 */
 .kv .v[data-f]{cursor:text}
 .kv .v[data-f]:hover{background:var(--line-soft);color:var(--t1)}
+.kv .v[data-f="day"],.kv .v[data-f="periods"],.kv .v[data-f="weeks"]{cursor:pointer}
 .kv .v.none{color:var(--t3)}
-.kv .v .inp{width:100%;height:22px;font-size:12.5px}
-.kv .v .time-edit{display:flex;gap:6px;align-items:center}
-.kv .v .time-edit .inp{width:auto}
+.kv .v .inp{width:100%;height:20px;font-size:12.5px;padding:0 4px}
 .ccard-more{
   flex:none;height:26px;padding:0 9px;border-radius:6px;font-size:12px;color:var(--t3);
   display:inline-flex;align-items:center;gap:5px;
@@ -151,7 +162,9 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .ccard.open .ccard-more .ar{transform:rotate(180deg)}
 .ccard-body{display:none;border-top:1px dashed var(--line);padding:11px 14px 13px 44px}
 .ccard.open .ccard-body{display:block}
-.ccard-body .kv{margin-bottom:5px}
+/* 展开区里的信息是横排的（标签在左），和首屏那一排「标签在上」区分开 */
+.ccard-body .kv{flex-direction:row;align-items:baseline;gap:8px;margin-bottom:5px;font-size:12.5px}
+.ccard-body .kv .k{width:56px;font-size:12.5px;color:var(--t3)}
 .del-line{display:flex;align-items:center;gap:12px;margin-top:10px}
 .link-danger{font-size:12.5px;color:var(--danger);padding:4px 9px;border-radius:6px}
 .link-danger:hover{background:#FDEDED}
@@ -339,6 +352,43 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .row-res.bad{color:#C5282D}
 .pill.missed{background:rgba(197,40,45,.08);color:#C5282D}
 .pill.missed .dot{background:#C5282D}
+
+/* ---- 周次小圆点：绿色=要签到的那一周，灰色=不用签到 ---- */
+.wkdots{display:inline-flex;align-items:center;gap:3px;line-height:20px}
+.wkdots i{
+  width:7px;height:7px;border-radius:50%;background:#DDE2E7;flex:none;
+  transition:background .15s,transform .15s;
+}
+.wkdots i.on{background:var(--brand)}
+.wkdots .none{font-size:12px;color:var(--t4)}
+
+/* ---- 选择气泡：点字段后在下方弹出，不改动那一格的高度 ---- */
+.pop{
+  position:fixed;z-index:70;background:var(--card);border:1px solid var(--line);
+  border-radius:10px;box-shadow:0 8px 28px rgba(16,24,40,.16);padding:12px 12px 10px;
+  min-width:200px;
+}
+.pop[hidden]{display:none}
+.pop-h{font-size:12px;color:var(--t3);margin-bottom:9px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.pop .chips{max-width:268px}
+.fld .chips{gap:6px}
+.chip{
+  min-width:28px;height:28px;padding:0 7px;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:var(--line-soft);color:var(--t2);font-size:12.5px;
+  transition:all .13s;user-select:none;
+}
+.chip:hover{background:#E6EBEF;color:var(--t1)}
+.chip.on{background:var(--brand);color:#fff}
+.chip.on:hover{background:var(--brand-h)}
+.chip.sq{border-radius:7px;min-width:30px}
+.pop-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px}
+.pop-foot .hint{font-size:11.5px;color:var(--t4)}
+.pop-ok{
+  height:26px;padding:0 12px;border-radius:6px;background:var(--brand);color:#fff;font-size:12px;
+}
+.pop-ok:hover{background:var(--brand-h)}
 </style>
 </head>
 <body>
@@ -404,7 +454,6 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   <div class="body" id="view-all" hidden>
     <section class="list-pane">
       <div class="mgmt-bar">
-        <span class="capsule" id="capWatch">—</span>
         <span class="mgmt-count" id="allCount">—</span>
         <div class="seg" id="mgmtMode">
           <button data-mode="list" class="on">列表</button>
@@ -529,23 +578,18 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     </div>
     <div class="fld">
       <label>星期</label>
-      <select class="inp sel" id="addDay">
-        <option value="1">周一</option>
-        <option value="2">周二</option>
-        <option value="3">周三</option>
-        <option value="4">周四</option>
-        <option value="5">周五</option>
-        <option value="6">周六</option>
-        <option value="7">周日</option>
-      </select>
+      <div class="chips" id="addDayChips"></div>
+      <input type="hidden" id="addDay" value="1">
     </div>
     <div class="fld">
-      <label>节次</label>
-      <input class="inp" id="addPeriods" placeholder="例如 1,2" spellcheck="false">
+      <label>节次（可点多节）</label>
+      <div class="chips" id="addPeriodsChips"></div>
+      <input type="hidden" id="addPeriods" value="">
     </div>
     <div class="fld">
-      <label>周次</label>
-      <input class="inp" id="addWeeks" value="1-16" placeholder="例如 1-16" spellcheck="false">
+      <label>周次（灰＝不上，绿＝要签到）</label>
+      <div class="chips" id="addWeeksChips"></div>
+      <input type="hidden" id="addWeeks" value="1-16">
     </div>
     <div class="fld">
       <label>教室（可选）</label>
@@ -707,16 +751,147 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 
     document.getElementById("btnStart").disabled = !!s.running;
     document.getElementById("btnStop").disabled = !s.running;
+  }
 
-    // 课程管理页只留一个极小胶囊：监控在不在跑 + 下一节什么时候
-    var cap = document.getElementById("capWatch");
-    if (cap) {
-      var alive = s.running && !hb.stale;
-      cap.className = "capsule " + (alive ? "ok" : "bad");
-      cap.innerHTML = '<i class="dot"></i>'
-        + (alive ? "监控中" : (s.running ? "疑似卡住" : "监控未启动"))
-        + (nx ? " · 下一节 " + nx.start + " " + nx.course : "");
+  /* ================= 周次小圆点 ================= */
+  var WEEKS_MIN_TOTAL = 16;
+
+  function weeksSet(weeks) {
+    var out = {};
+    String(weeks || "").split(",").forEach(function (seg) {
+      seg = seg.trim();
+      if (!seg) return;
+      var m = seg.split("-");
+      var a = parseInt(m[0], 10);
+      var b = (m.length > 1) ? parseInt(m[1], 10) : a;
+      if (isNaN(a)) return;
+      if (isNaN(b)) b = a;
+      for (var i = Math.min(a, b); i <= Math.max(a, b); i++) out[i] = true;
+    });
+    return out;
+  }
+
+  function weeksTotal() {
+    var n = WEEKS_MIN_TOTAL;
+    (allClasses || []).forEach(function (c) {
+      Object.keys(weeksSet(c.weeks)).forEach(function (k) { n = Math.max(n, Number(k)); });
+    });
+    return n;
+  }
+
+  function weekDots(weeks) {
+    var s = String(weeks || "").trim();
+    if (!s) return '<span class="none">未填</span>';
+    var set = weeksSet(s), n = weeksTotal(), out = "";
+    for (var i = 1; i <= n; i++) {
+      out += '<i class="' + (set[i] ? "on" : "") + '" title="第 ' + i + ' 周' + (set[i] ? "（签到）" : "（不上）") + '"></i>';
     }
+    return '<span class="wkdots">' + out + '</span>';
+  }
+
+  // 圆点里点出来的是散点，存回文件时压成 "1-16" / "1,3,5" 这种写法
+  function compressWeeks(arr) {
+    arr = arr.slice().sort(function (a, b) { return a - b; });
+    var out = [], i = 0;
+    while (i < arr.length) {
+      var j = i;
+      while (j + 1 < arr.length && arr[j + 1] === arr[j] + 1) j++;
+      out.push(i === j ? String(arr[i]) : (arr[i] + "-" + arr[j]));
+      i = j + 1;
+    }
+    return out.join(",");
+  }
+
+  /* ================= 选择气泡（点字段时弹在下方，不改变那一格的高度） ================= */
+  var POP = document.createElement("div");
+  POP.className = "pop";
+  POP.hidden = true;
+  document.body.appendChild(POP);
+  var popAnchor = null, popOnCommit = null, popOnCancel = null;
+
+  function popClose(commit) {
+    var fn = commit ? popOnCommit : popOnCancel;
+    POP.hidden = true;
+    POP.innerHTML = "";
+    popAnchor = null;
+    popOnCommit = popOnCancel = null;
+    if (fn) fn();
+  }
+
+  function popOpen(anchor, html, onCommit, onCancel) {
+    POP.innerHTML = html;
+    POP.hidden = false;
+    POP.style.left = "0px";
+    POP.style.top = "0px";
+    var r = anchor.getBoundingClientRect();
+    var w = POP.offsetWidth, h = POP.offsetHeight;
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    POP.style.left = left + "px";
+    POP.style.top = top + "px";
+    popAnchor = anchor;
+    popOnCommit = onCommit || null;
+    popOnCancel = onCancel || null;
+    return POP;
+  }
+
+  document.addEventListener("mousedown", function (e) {
+    if (POP.hidden) return;
+    if (POP.contains(e.target)) return;
+    if (popAnchor && popAnchor.contains(e.target)) return;
+    popClose(true);   // 点到别处＝算数，免得白点一通
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (POP.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); popClose(false); }
+    else if (e.key === "Enter") { e.preventDefault(); popClose(true); }
+  }, true);
+
+  // 星期：单选，点了就收起来并立刻存
+  function pickDay(anchor, curDay, onPick) {
+    var html = '<div class="pop-h">选星期</div><div class="chips">'
+      + DAYS.map(function (d) {
+          return '<button class="chip' + (d === curDay ? " on" : "") + '" data-day="' + d + '">'
+            + esc(d.slice(1)) + '</button>';
+        }).join("")
+      + '</div>';
+    var el = popOpen(anchor, html, null, null);
+    el.addEventListener("click", function (ev) {
+      var b = ev.target.closest("[data-day]");
+      if (!b) return;
+      var d = b.getAttribute("data-day");
+      popClose(false);
+      if (d !== curDay) onPick(d);
+    });
+  }
+
+  // 多选（节次 / 周次）：点了先本地变绿，点「完成」或点到别处才落盘，Esc 放弃
+  function pickMany(anchor, title, items, chosen, hint, onDone) {
+    var sel = {};
+    chosen.forEach(function (x) { sel[x] = true; });
+    function chips() {
+      return items.map(function (n) {
+        return '<button class="chip sq' + (sel[n] ? " on" : "") + '" data-n="' + n + '">' + n + '</button>';
+      }).join("");
+    }
+    var html = '<div class="pop-h">' + esc(title) + '</div><div class="chips" id="popChips">'
+      + chips() + '</div>'
+      + '<div class="pop-foot"><span class="hint">' + esc(hint) + '</span>'
+      + '<button class="pop-ok" data-act="ok">完成</button></div>';
+    var el = popOpen(anchor, html, function () {
+      var arr = Object.keys(sel).map(Number).filter(function (n) { return sel[n]; });
+      onDone(arr);
+    }, null);
+    el.addEventListener("click", function (ev) {
+      var ok = ev.target.closest('[data-act="ok"]');
+      if (ok) { popClose(true); return; }
+      var c = ev.target.closest("[data-n]");
+      if (!c) return;
+      var n = Number(c.getAttribute("data-n"));
+      if (sel[n]) delete sel[n]; else sel[n] = true;
+      c.classList.toggle("on", !!sel[n]);
+    });
   }
 
   /* ================= 本周课表 ================= */
@@ -751,53 +926,59 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       else if (now >= t0 && now <= t1) { cls = "live"; text = "监控中"; }
       else { cls = "idle"; text = "尚未签到"; }
 
-      var sub = it.day + " 第 " + (it.periods || []).join("-") + " 课时"
-        + (it.room ? " · " + it.room : "")
-        + (meta && meta.weeks ? " · " + meta.weeks + " 周" : "")
-        + " · 监视 " + it.start + " → " + it.end;
-      // 这一行**每块都渲染**（哪怕是空占位），否则有没有结果会让行高不一样。
-      var recLine;
+      // 第 4 格＝这一节的结果：只放一句最短的判断，细节挂 title
+      var resTxt, resCls, resTip = "";
       if (rec) {
         var when = String(rec.at || "").slice(11, 16);
-        recLine = '<div class="row-sub row-res ' + (rec.ok ? "ok" : "bad") + '">'
-          + (rec.ok ? "✓ " : "✗ ") + esc(when + " " + (rec.ok ? "签到成功" : (rec.why || "没签上")))
-          + '</div>';
-      } else if (!enabled) {
-        recLine = '<div class="row-sub row-res muted">这一节已停用，不会自动签到</div>';
-      } else if (it.passed) {
-        recLine = '<div class="row-sub row-res">&nbsp;</div>';
-      } else if (now >= t0 && now <= t1) {
-        recLine = '<div class="row-sub row-res muted">正在监视 · 距结束 '
-          + esc(fmtLeft(t1 - now).replace(/^还有 /, "")) + '</div>';
+        resTxt = (rec.ok ? "✓ " : "✗ ") + when;
+        resCls = rec.ok ? "v ok" : "v bad";
+        resTip = rec.ok ? ("签到成功 " + when + (rec.advice ? " · " + rec.advice : ""))
+                        : (rec.why || "没签上");
+      } else if (!enabled) { resTxt = "不签到"; resCls = "v none"; }
+      else if (it.passed) { resTxt = "—"; resCls = "v none"; }
+      else if (now >= t0 && now <= t1) {
+        resTxt = "监视中"; resCls = "v none";
+        resTip = "距结束 " + fmtLeft(t1 - now).replace(/^还有 /, "");
       } else {
-        recLine = '<div class="row-sub row-res muted">' + esc(fmtLeft(t0 - now)) + '后开始监视</div>';
+        resTxt = fmtLeft(t0 - now).replace(/^还有 /, "") + "后"; resCls = "v none";
+        resTip = "监视 " + it.start + " → " + it.end;
       }
 
-      return '<div class="row'
-        + (enabled ? "" : " unchecked") + '" data-idx="' + (idx === undefined ? "" : idx) + '">'
+      var timeTxt = it.day + " 第 " + (it.periods || []).join("-") + " 节";
+      var weeks = (meta && meta.weeks) || it.weeks || "";
+      return '<div class="ccard wrow' + (enabled ? "" : " unchecked")
+        + '" data-idx="' + (idx === undefined ? "" : idx) + '">'
+        + '<div class="ccard-head">'
         + '<div class="cb' + (enabled ? " on" : "") + '" role="checkbox" tabindex="0"'
         + ' aria-checked="' + (enabled ? "true" : "false") + '">'
         + '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.6 9.4l2.9 2.9 5.9-6.4"/></svg>'
         + '</div>'
-        + '<div class="row-main">'
-        + '<div class="row-title">' + esc(it.course) + '</div>'
-        + '<div class="row-sub">' + esc(sub) + '</div>'
-        + recLine
-        + '</div>'
-        + '<div class="row-meta"><span class="pill ' + cls + '"><i class="dot"></i>'
-        + text + '</span></div>'
+        + '<div class="ccard-name" title="' + esc(it.course + " · " + timeTxt) + '">'
+        + esc(it.course) + '</div>'
+        + '<span class="pill ' + cls + '"><i class="dot"></i>' + text + '</span>'
         + (idx === undefined ? "" :
             '<button class="row-del" title="从课表里删掉这一节" data-idx="' + idx + '">'
             + '<svg viewBox="0 0 24 24"><path d="M3 6h18"/>'
             + '<path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>'
             + '<path d="M10 11v6"/><path d="M14 11v6"/></svg></button>')
+        + '</div>'
+        + '<div class="ccard-grid">'
+        + '<div class="kv"><span class="k">星期</span><span class="v strong">' + esc(it.day) + '</span></div>'
+        + '<div class="kv"><span class="k">节次</span><span class="v strong">第 '
+        + esc((it.periods || []).join("-")) + ' 节</span></div>'
+        + '<div class="kv"><span class="k">周次</span><span class="v">' + weekDots(weeks) + '</span></div>'
+        + '<div class="kv"><span class="k">教室</span><span class="v' + (it.room ? '' : ' none') + '">'
+        + esc(it.room || "未填") + '</span></div>'
+        + '<div class="kv"><span class="k">签到</span><span class="' + resCls + '"'
+        + (resTip ? ' title="' + esc(resTip) + '"' : '') + '>' + esc(resTxt) + '</span></div>'
+        + '</div>'
         + '</div>';
     }).join("");
     updateAllBtn();
   }
 
   function updateAllBtn() {
-    var rows = document.querySelectorAll("#rows .row");
+    var rows = document.querySelectorAll("#rows .ccard");
     var on = 0;
     Array.prototype.forEach.call(rows, function (r) {
       if (r.querySelector(".cb.on")) on++;
@@ -951,14 +1132,16 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
           + '<span>详情</span><span class="ar">▼</span></button>'
           + '</div>'
           + '<div class="ccard-grid">'
-          + '<div class="kv"><span class="k">时间</span>'
-          + '<span class="v" data-f="time" title="点一下改星期和节次">' + esc(c.day + " 第 "
-            + (c.periods || []).join("-") + " 节") + '</span></div>'
+          + '<div class="kv"><span class="k">星期</span>'
+          + '<span class="v strong" data-f="day" title="点一下换到别的星期">'
+          + esc(c.day) + '</span></div>'
+          + '<div class="kv"><span class="k">节次</span>'
+          + '<span class="v strong" data-f="periods" title="点一下改节次">第 '
+          + esc((c.periods || []).join("-")) + ' 节</span></div>'
           + '<div class="kv"><span class="k">周次</span>'
-          + '<span class="v" data-f="weeks" title="点一下改周次">' + esc((c.weeks || "") + " 周")
-          + '</span></div>'
+          + '<span class="v" data-f="weeks" title="点一下改周次">' + weekDots(c.weeks) + '</span></div>'
           + '<div class="kv"><span class="k">教室</span>'
-          + '<span class="v" data-f="room" title="点一下改教室">'
+          + '<span class="v' + (c.room ? '' : ' none') + '" data-f="room" title="点一下改教室">'
           + esc(c.room || "未填") + '</span></div>'
           + '<div class="kv"><span class="k">签到地点</span>'
           + '<span class="' + addrCls + '" data-f="address" title="点一下改签到地点">'
@@ -1181,27 +1364,18 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     });
   }
 
-  /* ========== 字段就地编辑：点一下变输入框，回车存、Esc 撤 ========== */
+  /* ========== 字段就地编辑：文字类点一下变输入框；日期/节次/周次弹气泡选 ========== */
   var FIELD_SPEC = {
     name: {
       tip: "课程名不能为空",
-      patch: function (v) { return { course: v }; },
       text: function (c) { return c.course; },
       empty: function (v) { return !v; }
     },
-    weeks: {
-      tip: "周次不能为空，例如 1-16 或 2,4,6",
-      patch: function (v) { return { weeks: v }; },
-      text: function (c) { return (c.weeks || "") + " 周"; },
-      empty: function (v) { return !v; }
-    },
     room: {
-      patch: function (v) { return { room: v }; },
       text: function (c) { return c.room || "未填"; },
       empty: function () { return false; }
     },
     address: {
-      patch: function (v) { return { address: v }; },
       text: function (c) { return c.address || "用全局地点"; },
       empty: function () { return false; }
     }
@@ -1220,7 +1394,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     var c = cardMeta(el);
     if (!c) return;
     var cur = (field === "address" ? (c.address || "")
-      : field === "room" ? (c.room || "") : String(spec.text(c)).replace(/ 周$/, ""));
+      : field === "room" ? (c.room || "") : String(spec.text(c)));
     var old = el.textContent;
     var oldCls = el.className;
     el.innerHTML = '<input class="inp" spellcheck="false">';
@@ -1262,63 +1436,66 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     inp.addEventListener("blur", function () { finish(true); });
   }
 
-  /* 时间 = 星期 + 节次，两个控件一起改，所以单独一个编辑器 */
-  var DAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-  function editTime(el) {
-    if (el.querySelector("select")) return;
+  /* 三个格子用气泡选：星期（单选，点了就走）、节次（多选）、周次（多选，绿＝要签到） */
+  function saveField(c, patch, ok, fail) {
+    cmd("schedule.update", { index: c.index, patch: patch })
+      .then(function (d) {
+        var nc = d["class"] || {};
+        Object.keys(nc).forEach(function (k) { c[k] = nc[k]; });
+        if (ok) ok(nc);
+      })
+      .catch(function (e) { if (fail) fail(); toast(e.message, true); });
+  }
+
+  function editDay(el) {
     var c = cardMeta(el);
     if (!c) return;
-    var old = el.textContent;
-    var wrap = document.createElement("span");
-    wrap.className = "time-edit";
-    var sel = document.createElement("select");
-    sel.className = "inp";
-    DAYS.forEach(function (d) { sel.add(new Option(d, d)); });
-    sel.value = c.day;
-    var inp = document.createElement("input");
-    inp.className = "inp";
-    inp.style.width = "74px";
-    inp.placeholder = "如 3,4";
-    inp.value = (c.periods || []).join(",");
-    wrap.appendChild(sel);
-    wrap.appendChild(inp);
-    el.textContent = "";
-    el.appendChild(wrap);
-    (sel.focus ? sel : inp).focus();
+    pickDay(el, c.day, function (d) {
+      var old = el.textContent;
+      el.textContent = d;
+      saveField(c, { day: d }, function (nc) {
+        el.textContent = nc.day;
+        toast("改到 " + nc.day + " 了");
+      }, function () { el.textContent = old; });
+    });
+  }
 
-    var done = false;
-    function finish(save) {
-      if (done) return;
-      done = true;
-      var ps = inp.value.split(/[,，\s]+/).filter(Boolean).map(Number);
-      function restore() { el.textContent = old; }
-      if (!save || (sel.value === c.day && ps.join(",") === (c.periods || []).join(","))) {
-        restore();
-        return;
-      }
-      cmd("schedule.update", { index: c.index, patch: { day: sel.value, periods: ps } })
-        .then(function (d) {
-          var nc = d["class"] || {};
-          c.day = nc.day;
-          c.periods = nc.periods;
-          el.textContent = nc.day + " 第 " + (nc.periods || []).join("-") + " 节";
-          toast("时间已更新");
-        })
-        .catch(function (e) { restore(); toast(e.message, true); });
+  function editPeriods(el) {
+    var c = cardMeta(el);
+    if (!c) return;
+    var n = (allPeriods || []).length || 14, items = [];
+    for (var i = 1; i <= n; i++) items.push(i);
+    pickMany(el, "选节次", items, (c.periods || []).slice(),
+      "点一下选中，点「完成」保存", function (arr) {
+        if (!arr.length) { toast("至少留一节", true); return; }
+        var old = el.textContent;
+        el.textContent = "第 " + arr.join("-") + " 节";
+        saveField(c, { periods: arr }, function (nc) {
+          el.textContent = "第 " + (nc.periods || []).join("-") + " 节";
+          toast("节次已更新");
+        }, function () { el.textContent = old; });
+      });
+  }
+
+  function editWeeks(el) {
+    var c = cardMeta(el);
+    if (!c) return;
+    var n = weeksTotal(), items = [], set = weeksSet(c.weeks), chosen = [];
+    for (var i = 1; i <= n; i++) {
+      items.push(i);
+      if (set[i]) chosen.push(i);
     }
-    sel.addEventListener("change", function () { finish(true); });
-    // 监听挂在 wrap 上（不是 el）：恢复/提交后 wrap 整个被移除，监听跟着消失，不会越积越多。
-    // Escape 必须在这里接：焦点在下拉框上时，浏览器只想关下拉，不管我们的编辑器。
-    wrap.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
-      else if (e.key === "Enter" && e.target === inp) { e.preventDefault(); finish(true); }
-    });
-    // 点别处就算保存：延后一点，别在「从 select 跳回 input」时误判为离开
-    wrap.addEventListener("focusout", function () {
-      setTimeout(function () {
-        if (el.contains(wrap) && !wrap.contains(document.activeElement)) finish(true);
-      }, 150);
-    });
+    pickMany(el, "选周次", items, chosen,
+      "绿＝这一周要签到，点「完成」保存", function (arr) {
+        if (!arr.length) { toast("至少留一周", true); return; }
+        var txt = compressWeeks(arr);
+        var old = el.innerHTML;
+        el.innerHTML = weekDots(txt);
+        saveField(c, { weeks: txt }, function (nc) {
+          el.innerHTML = weekDots(nc.weeks);
+          toast("周次已更新：" + nc.weeks + " 周");
+        }, function () { el.innerHTML = old; });
+      });
   }
 
   document.getElementById("allRows").addEventListener("click", function (ev) {
@@ -1337,7 +1514,9 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     var f = t.closest("[data-f]");
     if (!f) return;
     var kind = f.getAttribute("data-f");
-    if (kind === "time") editTime(f);
+    if (kind === "day") editDay(f);
+    else if (kind === "periods") editPeriods(f);
+    else if (kind === "weeks") editWeeks(f);
     else if (FIELD_SPEC[kind]) editText(f, kind);
   });
 
@@ -1416,14 +1595,75 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   var drawerAdd = document.getElementById("drawerAdd");
   var drawerMask = document.getElementById("drawerMask");
 
+  /* 抽屉里的三组圆钮，值都藏在对应的 hidden input 里，按钮逻辑不用改 */
+  var addDayVal = 1;
+  var addPerVal = [];
+  var addWkVal = (function () { var a = []; for (var i = 1; i <= 16; i++) a.push(i); return a; })();
+
+  function renderAddChips() {
+    var dbox = document.getElementById("addDayChips");
+    if (!dbox) return;
+    dbox.innerHTML = DAYS.map(function (d, i) {
+      var v = i + 1;
+      return '<button type="button" class="chip' + (v === addDayVal ? " on" : "") + '" data-addday="'
+        + v + '">' + esc(d.slice(1)) + '</button>';
+    }).join("");
+
+    var pbox = document.getElementById("addPeriodsChips");
+    var pn = (allPeriods || []).length || 14, pitems = [];
+    for (var i = 1; i <= pn; i++) pitems.push(i);
+    pbox.innerHTML = pitems.map(function (x) {
+      return '<button type="button" class="chip sq' + (addPerVal.indexOf(x) >= 0 ? " on" : "")
+        + '" data-addper="' + x + '">' + x + '</button>';
+    }).join("");
+
+    var wbox = document.getElementById("addWeeksChips");
+    var wn = weeksTotal(), witems = [];
+    for (var j = 1; j <= wn; j++) witems.push(j);
+    wbox.innerHTML = witems.map(function (x) {
+      return '<button type="button" class="chip sq' + (addWkVal.indexOf(x) >= 0 ? " on" : "")
+        + '" data-addwk="' + x + '">' + x + '</button>';
+    }).join("");
+
+    document.getElementById("addDay").value = String(addDayVal);
+    document.getElementById("addPeriods").value = addPerVal.slice()
+      .sort(function (a, b) { return a - b; }).join(",");
+    document.getElementById("addWeeks").value = addWkVal.length ? compressWeeks(addWkVal) : "";
+  }
+
+  document.getElementById("addDayChips").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-addday]");
+    if (!b) return;
+    addDayVal = Number(b.getAttribute("data-addday"));
+    renderAddChips();
+  });
+  document.getElementById("addPeriodsChips").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-addper]");
+    if (!b) return;
+    var n = Number(b.getAttribute("data-addper"));
+    var i = addPerVal.indexOf(n);
+    if (i >= 0) addPerVal.splice(i, 1); else addPerVal.push(n);
+    renderAddChips();
+  });
+  document.getElementById("addWeeksChips").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-addwk]");
+    if (!b) return;
+    var n = Number(b.getAttribute("data-addwk"));
+    var i = addWkVal.indexOf(n);
+    if (i >= 0) addWkVal.splice(i, 1); else addWkVal.push(n);
+    renderAddChips();
+  });
+
   function openAddDrawer() {
     loadCourseLib();
+    addPerVal = [];
+    renderAddChips();
     drawerAdd.classList.add("open");
     drawerMask.classList.add("open");
     drawerAdd.setAttribute("aria-hidden", "false");
     setTimeout(function () {
-      var p = document.getElementById("addPeriods");
-      if (p) p.focus();
+      var c = document.getElementById("addCourse");
+      if (c) c.focus();
     }, 220);
   }
 
@@ -1447,7 +1687,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     var raw = document.getElementById("addPeriods").value;
     var ps = raw.split(/[,，\s]+/).filter(Boolean).map(Number);
     if (!ps.length || ps.some(function (x) { return !(x >= 1 && x <= 14); })) {
-      toast("节次要填 1~14 之间的数字，例如 1,2", true);
+      toast("先点几节（至少一节）", true);
       return;
     }
     cmd("schedule.add", {
@@ -1461,7 +1701,8 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       address: document.getElementById("addAddr").value.trim()
     }).then(function (d) {
       closeAddDrawer();
-      document.getElementById("addPeriods").value = "";
+      addPerVal = [];
+      renderAddChips();
       document.getElementById("addRoom").value = "";
       document.getElementById("addAddr").value = "";
       toast("已加到课表（共 " + (d.count || "?") + " 段）");
@@ -1506,16 +1747,16 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   function bindRows(container) {
     container.addEventListener("click", function (e) {
       var del = e.target.closest(".row-del");
-      if (del) { e.stopPropagation(); removeAt(del.closest(".row, .ccard")); return; }
+      if (del) { e.stopPropagation(); removeAt(del.closest(".ccard")); return; }
       var cb = e.target.closest(".cb");
-      if (cb) { toggleAt(cb.closest(".row, .ccard")); return; }
+      if (cb) { toggleAt(cb.closest(".ccard")); return; }
     });
     container.addEventListener("keydown", function (e) {
       if (e.key !== " " && e.key !== "Enter") return;
       var cb = e.target.closest(".cb");
       if (!cb) return;
       e.preventDefault();
-      toggleAt(cb.closest(".row, .card"));
+      toggleAt(cb.closest(".ccard"));
     });
   }
 
@@ -1542,7 +1783,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 
   /* ================= 按钮 ================= */
   document.getElementById("btnAll").addEventListener("click", function () {
-    var rows = document.querySelectorAll("#rows .row");
+    var rows = document.querySelectorAll("#rows .ccard");
     if (!rows.length) return;
     var allOn = Array.prototype.every.call(rows, function (r) {
       return !!r.querySelector(".cb.on");

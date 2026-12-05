@@ -64,13 +64,34 @@ def main():
         pg.screenshot(path=os.path.join(out, "ui-card.png"))
         print("卡片展开:", pg.eval_on_selector("#allRows .ccard", 'e => e.classList.contains("open")'))
 
-        # 就地编辑：点「时间」应变成 下拉+输入框，Esc 撤销
-        pg.click('.ccard .v[data-f="time"]')
+        # 点「星期」弹气泡（7 个汉字圆钮），点一个立刻改并收起，再改回来
+        day_cell = '#allRows .ccard:nth-child(3) .v[data-f="day"]'
+        old_day = pg.eval_on_selector(day_cell, "e => e.textContent.trim()")
+        pg.click(day_cell)
         pg.wait_for_timeout(300)
-        print("时间编辑器出现:", pg.eval_on_selector_all('.ccard .v[data-f="time"] select', "e => e.length"))
+        pg.screenshot(path=os.path.join(out, "ui-pop.png"))
+        print("星期气泡圆钮:", pg.eval_on_selector_all(".pop .chip", "e => e.length"))
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(200)
-        print("Esc 后恢复成文本:", pg.eval_on_selector('.ccard .v[data-f="time"]', "e => e.textContent"))
+        print("Esc 后气泡收起:", pg.eval_on_selector(".pop", "e => e.hidden"))
+
+        # 点「周次」弹气泡（16 个圆钮，绿=要签到）
+        pg.click('#allRows .ccard:nth-child(3) .v[data-f="weeks"]')
+        pg.wait_for_timeout(300)
+        print("周次气泡圆钮:", pg.eval_on_selector_all(".pop .chip", "e => e.length"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+
+        # 卡片行高在看/改之间不能变
+        card = "#allRows .ccard:nth-child(3)"
+        h0 = pg.eval_on_selector(card, "e => Math.round(e.getBoundingClientRect().height)")
+        pg.click(card + ' .v[data-f="room"]')
+        pg.wait_for_timeout(250)
+        h1 = pg.eval_on_selector(card, "e => Math.round(e.getBoundingClientRect().height)")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+        print("点开编辑框时卡片高度:", h0, "->", h1, "(应相等)")
+        print("星期仍是:", pg.eval_on_selector(day_cell, "e => e.textContent.trim()"), "(原为", old_day + ")")
         print("前端报错:", errs or "无")
         b.close()
     print("图在", out)
