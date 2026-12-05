@@ -204,15 +204,45 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .lb-dot.bad{background:#C5282D}
 .lb-why{font-size:13px;color:#5F6B76;margin-top:6px;line-height:1.55}
 .lb-advice{font-size:12px;color:#9AA4AE;margin-top:4px;line-height:1.55}
-/* 首次配置面板：课程库 + 添加课程 */
-.cfgpanel{background:#fff;border:1px solid #E4E8EC;border-radius:12px;padding:14px;margin:0 0 12px}
-.cfg-title{font-size:13px;font-weight:600;color:#1A1D21;display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.cfg-title .ghost-btn{margin-left:auto}
-.cfg-chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font-size:12px;color:#5F6B76;background:#F4F6F7;border-radius:999px;padding:4px 10px}
-.chip b{color:#1A1D21;font-weight:600}
-.cfggrid{display:grid;grid-template-columns:1.2fr .7fr .7fr .7fr .8fr 1.2fr auto;gap:8px;align-items:center}
-@media (max-width:920px){.cfggrid{grid-template-columns:1fr 1fr 1fr}}
+/* 课程管理：顶部工具行（本页不显示全局状态条，只留一个小胶囊） */
+.mgmt-bar{
+  height:52px;flex:none;display:flex;align-items:center;gap:10px;
+  padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);
+}
+.capsule{
+  display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;
+  border-radius:999px;background:var(--line-soft);font-size:12px;color:var(--t2);white-space:nowrap;
+}
+.capsule .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.capsule.ok{background:var(--brand-soft);color:var(--brand)}
+.capsule.bad{color:var(--danger)}
+.mgmt-count{font-size:12px;color:var(--t3)}
+/* 全局状态条在部分页面隐藏 */
+.statusbar[hidden]{display:none}
+
+/* 右侧抽屉：添加课程 / 编辑课程共用 */
+.drawer-mask{
+  position:fixed;inset:0;background:rgba(16,24,40,.22);opacity:0;pointer-events:none;
+  transition:opacity .2s;z-index:50;
+}
+.drawer-mask.open{opacity:1;pointer-events:auto}
+.drawer{
+  position:fixed;top:0;right:0;bottom:0;width:420px;max-width:92vw;background:var(--card);
+  border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(16,24,40,.10);
+  transform:translateX(101%);transition:transform .22s ease;z-index:51;
+  display:flex;flex-direction:column;
+}
+.drawer.open{transform:none}
+.drawer-head{
+  height:56px;flex:none;display:flex;align-items:center;justify-content:space-between;
+  padding:0 16px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600;
+}
+.drawer-body{flex:1;overflow-y:auto;padding:16px}
+.drawer-foot{flex:none;padding:14px 16px;border-top:1px solid var(--line);display:flex;gap:10px}
+.fld{margin-bottom:14px}
+.fld>label{display:block;font-size:12px;color:var(--t3);margin-bottom:6px}
+.fld .inp,.fld .sel{width:100%}
+.fld-row{display:flex;gap:8px}
 .place{cursor:pointer;border-bottom:1px dashed #C9D2D9}
 .place:hover{color:#008B45}
 .place-none{color:#9AA4AE}
@@ -230,7 +260,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   <div class="tabbar">
     <div class="tabs" id="tabs">
       <button class="tab active" data-view="week">本周课表</button>
-      <button class="tab" data-view="all">全部课程</button>
+      <button class="tab" data-view="all">课程管理</button>
       <button class="tab" data-view="settings">设置</button>
     </div>
     <div class="top-right"><span class="brand-name">自动签到</span></div>
@@ -283,41 +313,25 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     </aside>
   </div>
 
-  <!-- ========== 全部课程 ========== -->
+  <!-- ========== 课程管理 ========== -->
   <div class="body" id="view-all" hidden>
     <section class="list-pane">
-      <div class="cfgpanel">
-        <div class="cfg-title">课程库（来自 Canvas）
-          <button class="ghost-btn" id="btnDiscover">重新发现</button>
-        </div>
-        <div class="cfg-chips" id="courseChips"></div>
-        <div class="cfg-title" style="margin-top:14px">添加到课表</div>
-        <div class="cfggrid">
-          <select class="inp sel" id="addCourse"></select>
-          <select class="inp sel" id="addDay">
-            <option value="1">周一</option>
-            <option value="2">周二</option>
-            <option value="3">周三</option>
-            <option value="4">周四</option>
-            <option value="5">周五</option>
-            <option value="6">周六</option>
-            <option value="7">周日</option>
-          </select>
-          <input class="inp" id="addPeriods" placeholder="节次 1,2" spellcheck="false">
-          <input class="inp" id="addWeeks" value="1-16" placeholder="周次" spellcheck="false">
-          <input class="inp" id="addRoom" placeholder="教室（可选）" spellcheck="false">
-          <input class="inp" id="addAddr" placeholder="签到地点（可选，空=用全局）" spellcheck="false">
-          <button class="btn btn-primary" id="btnAddClass">添加</button>
-        </div>
-      </div>
-      <div class="rows" id="allRows"></div>
-      <div class="actionbar">
-        <span style="font-size:12px;color:var(--t3)">取消勾选 = 这一节课不再自动签到（只影响以后，不改历史）</span>
+      <div class="mgmt-bar">
+        <span class="capsule" id="capWatch">—</span>
+        <span class="mgmt-count" id="allCount">—</span>
         <span class="spacer"></span>
         <button class="ghost-btn" id="btnReloadAll">
           <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 3v6h-6"/></svg>
           重新读取
         </button>
+        <button class="btn btn-primary" id="btnOpenAdd">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          添加课程
+        </button>
+      </div>
+      <div class="rows" id="allRows"></div>
+      <div class="actionbar">
+        <span style="font-size:12px;color:var(--t3)">勾选框 = 这一节是否自动签到（只影响以后，不改历史）</span>
       </div>
     </section>
   </div>
@@ -405,6 +419,55 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 
 </div>
 <div id="toast"></div>
+
+<!-- ========== 抽屉：添加课程 ========== -->
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawerAdd" aria-hidden="true">
+  <div class="drawer-head">
+    <span>添加课程</span>
+    <button class="ghost-btn" id="btnCloseAdd">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <div class="fld">
+      <label>课程（来自 Canvas 课程库）</label>
+      <div class="fld-row">
+        <select class="inp sel" id="addCourse" style="flex:1"></select>
+        <button class="ghost-btn" id="btnDiscover">重新发现</button>
+      </div>
+    </div>
+    <div class="fld">
+      <label>星期</label>
+      <select class="inp sel" id="addDay">
+        <option value="1">周一</option>
+        <option value="2">周二</option>
+        <option value="3">周三</option>
+        <option value="4">周四</option>
+        <option value="5">周五</option>
+        <option value="6">周六</option>
+        <option value="7">周日</option>
+      </select>
+    </div>
+    <div class="fld">
+      <label>节次</label>
+      <input class="inp" id="addPeriods" placeholder="例如 1,2" spellcheck="false">
+    </div>
+    <div class="fld">
+      <label>周次</label>
+      <input class="inp" id="addWeeks" value="1-16" placeholder="例如 1-16" spellcheck="false">
+    </div>
+    <div class="fld">
+      <label>教室（可选）</label>
+      <input class="inp" id="addRoom" placeholder="例如 上院-201" spellcheck="false">
+    </div>
+    <div class="fld">
+      <label>签到地点（可选，留空 = 用全局地点）</label>
+      <input class="inp" id="addAddr" placeholder="例如 上海交通大学闵行校区" spellcheck="false">
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <button class="btn btn-primary" id="btnAddClass" style="flex:1">添加到课表</button>
+  </div>
+</aside>
 
 <script>
 (function () {
@@ -500,7 +563,9 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     });
     Object.keys(views).forEach(function (k) { views[k].hidden = (k !== name); });
     currentView = name;
-    if (name === "all") loadAllCourses();
+    // 状态条只在「本周课表」显示：监控进程/下一节在课程管理页属于无关信息
+    document.querySelector(".statusbar").hidden = (name === "all");
+    if (name === "all") { loadAllCourses(); loadCourseLib(); }
     if (name === "settings") loadSettings();
   });
 
@@ -545,6 +610,15 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     document.getElementById("btnStart").disabled = !!s.running;
     document.getElementById("btnStop").disabled = !s.running;
 
+    // 课程管理页只留一个极小胶囊：监控在不在跑 + 下一节什么时候
+    var cap = document.getElementById("capWatch");
+    if (cap) {
+      var alive = s.running && !hb.stale;
+      cap.className = "capsule " + (alive ? "ok" : "bad");
+      cap.innerHTML = '<i class="dot"></i>'
+        + (alive ? "监控中" : (s.running ? "疑似卡住" : "监控未启动"))
+        + (nx ? " · 下一节 " + nx.start + " " + nx.course : "");
+    }
   }
 
   /* ================= 本周课表 ================= */
@@ -553,7 +627,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     var list = s.sessions || [];
     if (!list.length) {
       box.innerHTML = '<div class="empty">本周没有需要签到的课。<br>'
-        + '去「全部课程」看看课表是否填全了。</div>';
+        + '去「课程管理」看看课表是否填全了。</div>';
       return;
     }
     var now = Date.now();
@@ -739,7 +813,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     });
   }
 
-  /* ================= 全部课程 ================= */
+  /* ================= 课程管理 ================= */
   function loadAllCourses() {
     var box = document.getElementById("allRows");
     // 记住滚动位置：改完一个地点、加完一门课之后，别让列表跳回顶部
@@ -747,8 +821,13 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     box.innerHTML = '<div class="empty">加载中…</div>';
     loadClasses().then(function (d) {
       var list = d.classes || [];
+      var cnt = document.getElementById("allCount");
+      if (cnt) {
+        var on = list.filter(function (c) { return c.enabled; }).length;
+        cnt.textContent = list.length ? ("共 " + list.length + " 节 · 启用 " + on) : "";
+      }
       if (!list.length) {
-        box.innerHTML = '<div class="empty">课表里还没有任何上课段。</div>';
+        box.innerHTML = '<div class="empty">课表里还没有任何上课段。<br>点右上角「添加课程」加一节。</div>';
         return;
       }
       box.innerHTML = list.map(function (c) {
@@ -849,8 +928,8 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     box.style.display = "";
     box.innerHTML = '<div class="lb-title"><span class="lb-dot bad"></span>还没配置完</div>'
       + '<div class="lb-why">还差：' + esc(todo.join("　·　")) + '</div>'
-      + '<div class="lb-advice">三步：①「设置」页填学号密码　②「全部课程」页点「重新发现」　'
-      + '③ 选课程 + 节次 + 周次，点「添加」</div>';
+      + '<div class="lb-advice">三步：①「设置」页填学号密码　②「课程管理」页点「添加课程」→「重新发现」　'
+      + '③ 选课程 + 节次 + 周次，点「添加到课表」</div>';
   }
 
   function loadCredentials() {
@@ -868,13 +947,6 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   function loadCourseLib() {
     return cmd("courses.list").then(function (d) {
       courseLib = (d && d.courses) || [];
-      var chips = document.getElementById("courseChips");
-      chips.innerHTML = courseLib.length
-        ? courseLib.map(function (c) {
-            return '<span class="chip"><b>' + esc(c.name || "") + '</b>　'
-              + esc(String(c.courseId || "")) + '</span>';
-          }).join("")
-        : '<span class="chip">还没有课程库 —— 点右边「重新发现」</span>';
       var sel = document.getElementById("addCourse");
       sel.innerHTML = courseLib.length
         ? courseLib.map(function (c, i) {
@@ -913,6 +985,34 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       .then(function () { btn.disabled = false; });
   });
 
+  /* ========== 抽屉：添加课程 ========== */
+  var drawerAdd = document.getElementById("drawerAdd");
+  var drawerMask = document.getElementById("drawerMask");
+
+  function openAddDrawer() {
+    loadCourseLib();
+    drawerAdd.classList.add("open");
+    drawerMask.classList.add("open");
+    drawerAdd.setAttribute("aria-hidden", "false");
+    setTimeout(function () {
+      var p = document.getElementById("addPeriods");
+      if (p) p.focus();
+    }, 220);
+  }
+
+  function closeAddDrawer() {
+    drawerAdd.classList.remove("open");
+    drawerMask.classList.remove("open");
+    drawerAdd.setAttribute("aria-hidden", "true");
+  }
+
+  document.getElementById("btnOpenAdd").addEventListener("click", openAddDrawer);
+  document.getElementById("btnCloseAdd").addEventListener("click", closeAddDrawer);
+  drawerMask.addEventListener("click", closeAddDrawer);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && drawerAdd.classList.contains("open")) closeAddDrawer();
+  });
+
   document.getElementById("btnAddClass").addEventListener("click", function () {
     var i = Number(document.getElementById("addCourse").value);
     var c = courseLib[i];
@@ -933,6 +1033,10 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       room: document.getElementById("addRoom").value.trim(),
       address: document.getElementById("addAddr").value.trim()
     }).then(function (d) {
+      closeAddDrawer();
+      document.getElementById("addPeriods").value = "";
+      document.getElementById("addRoom").value = "";
+      document.getElementById("addAddr").value = "";
       toast("已加到课表（共 " + (d.count || "?") + " 段）");
       return loadAllCourses();
     }).then(function () {
@@ -945,7 +1049,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   /* ================= 勾选（两个视图共用） ================= */
   function toggleAt(row) {
     var raw = row.getAttribute("data-idx");
-    if (raw === "" || raw === null) { toast("这一段没匹配到课表项，去「全部课程」里改", true); return; }
+    if (raw === "" || raw === null) { toast("这一段没匹配到课表项，去「课程管理」里改", true); return; }
     var idx = Number(raw);
     var cb = row.querySelector(".cb");
     var want = !cb.classList.contains("on");
