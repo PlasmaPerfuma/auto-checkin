@@ -169,6 +169,34 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 .hrow .bad{color:var(--danger)}
 .hrow .why{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-empty{font-size:12.5px;color:var(--t4)}
+/* ---- 列表 / 课表 切换 ---- */
+.seg{display:inline-flex;padding:2px;background:var(--line-soft);border-radius:8px}
+.seg button{
+  height:26px;padding:0 12px;border-radius:6px;font-size:12.5px;color:var(--t3);
+}
+.seg button.on{background:var(--card);color:var(--t1);box-shadow:0 1px 2px rgba(16,24,40,.08)}
+/* ---- 课表视图 ---- */
+.wkgrid{
+  display:grid;grid-template-columns:52px repeat(5,minmax(0,1fr));
+  grid-auto-rows:36px;gap:5px;padding:14px 16px 18px;
+}
+.wkgrid .hd{font-size:12px;color:var(--t3);text-align:center;align-self:end;padding-bottom:2px}
+.wkgrid .per{font-size:11px;color:var(--t4);text-align:right;padding:5px 6px 0 0;line-height:1.15}
+.wkgrid .slot{background:#FBFCFC;border:1px solid var(--line-soft);border-radius:6px}
+.wkgrid .blk-wrap{display:flex;gap:4px;min-width:0;position:relative;z-index:1}
+.wkgrid .blk{
+  flex:1;min-width:0;padding:5px 7px;overflow:hidden;
+  background:#EEF6F1;border:1px solid #D5E8DD;border-left:3px solid var(--ok);
+  border-radius:6px;font-size:12.5px;line-height:1.25;cursor:pointer;
+}
+.wkgrid .blk:hover{border-color:#BFDCCB;box-shadow:0 1px 4px rgba(16,24,40,.08)}
+.wkgrid .blk .n{font-weight:600;color:var(--t1);display:block;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkgrid .blk .r{color:var(--t3);font-size:11.5px;display:block;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wkgrid .blk.off{background:#F7F8F9;border-color:var(--line);border-left-color:var(--t4)}
+.wkgrid .blk.off .n{color:var(--t3)}
+.wkgrid .blk.other{opacity:.55}
 
 /* ---- 底部操作栏 ---- */
 .actionbar{
@@ -378,6 +406,10 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       <div class="mgmt-bar">
         <span class="capsule" id="capWatch">—</span>
         <span class="mgmt-count" id="allCount">—</span>
+        <div class="seg" id="mgmtMode">
+          <button data-mode="list" class="on">列表</button>
+          <button data-mode="grid">课表</button>
+        </div>
         <span class="spacer"></span>
         <button class="ghost-btn" id="btnReloadAll">
           <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 3v6h-6"/></svg>
@@ -389,8 +421,9 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
         </button>
       </div>
       <div class="rows" id="allRows"></div>
+      <div class="rows wkgrid" id="wkGrid" hidden></div>
       <div class="actionbar">
-        <span style="font-size:12px;color:var(--t3)">勾选框 = 这一节是否自动签到（只影响以后，不改历史）</span>
+        <span style="font-size:12px;color:var(--t3)" id="mgmtTip">勾选框 = 这一节是否自动签到（只影响以后，不改历史）</span>
       </div>
     </section>
   </div>
@@ -643,6 +676,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
   function loadClasses() {
     return cmd("schedule.get.all").then(function (d) {
       allClasses = d.classes || [];
+      allPeriods = d.periods || [];
       buildIndex();
       return d;
     });
@@ -650,6 +684,11 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
 
   /* ================= 状态条 ================= */
   function renderStatus(s) {
+    // 课表视图要按"当前教学周"把本周不上的课画淡；周数变了就重画一次
+    if (s.week != null && s.week !== curWeek) {
+      curWeek = s.week;
+      if (mgmtMode === "grid") renderGrid();
+    }
     var el = document.getElementById("stRunning");
     var hb = s.heartbeat || {};
     if (s.running && !hb.stale) { el.textContent = "● 运行中"; el.className = "ok"; }
@@ -878,7 +917,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
     // 记住滚动位置：改完一个地点、加完一门课之后，别让列表跳回顶部
     var keepTop = box.scrollTop;
     box.innerHTML = '<div class="empty">加载中…</div>';
-    loadClasses().then(function (d) {
+    return loadClasses().then(function (d) {
       var list = d.classes || [];
       var cnt = document.getElementById("allCount");
       if (cnt) {
@@ -887,6 +926,7 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
       }
       if (!list.length) {
         box.innerHTML = '<div class="empty">课表里还没有任何上课段。<br>点右上角「添加课程」加一节。</div>';
+        applyMode();
         return;
       }
       box.innerHTML = list.map(function (c) {
@@ -948,10 +988,144 @@ svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;
         var el = box.querySelector('.ccard[data-idx="' + k + '"]');
         if (el) loadHist(el, Number(k));
       });
+      applyMode();
     }).catch(function (e) {
       box.innerHTML = '<div class="empty">读不到课表：' + esc(e.message) + '</div>';
     });
   }
+
+  /* ========== 列表 / 课表 两种显示方式 ========== */
+  var DAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  var allPeriods = [];       // schedule.get.all 带回来的课时表（几点开始）
+  var curWeek = null;        // 当前教学周，用来把"本周不上"的课画淡
+  var mgmtMode = "list";
+
+  function inWeeks(weeks, w) {
+    if (w == null) return true;
+    var s = String(weeks || "").trim();
+    if (!s) return true;
+    return s.split(",").some(function (seg) {
+      seg = seg.trim();
+      if (!seg) return false;
+      var m = seg.split("-");
+      var a = parseInt(m[0], 10);
+      var b = (m.length > 1) ? parseInt(m[1], 10) : a;
+      if (isNaN(a)) return false;
+      if (isNaN(b)) b = a;
+      return w >= Math.min(a, b) && w <= Math.max(a, b);
+    });
+  }
+
+  function renderGrid() {
+    var box = document.getElementById("wkGrid");
+    if (!box) return;
+    var list = (allClasses || []).filter(function (c) { return DAYS.indexOf(c.day) >= 0; });
+    var used = [];
+    list.forEach(function (c) {
+      (c.periods || []).forEach(function (n) { if (typeof n === "number") used.push(n); });
+    });
+    var nums = (allPeriods || []).map(function (p) { return p.no; })
+      .filter(function (n) { return typeof n === "number" && n >= 1; });
+    if (!nums.length) for (var k = 1; k <= 13; k++) nums.push(k);
+    nums.sort(function (a, b) { return a - b; });
+    // 只画到"有课的最大节次"为止：空到 14 节会把整张表拉得又长又没用
+    var minNo = used.length ? Math.min.apply(null, used) : nums[0];
+    var maxNo = used.length ? Math.max.apply(null, used) : nums[nums.length - 1];
+    minNo = Math.max(minNo, nums[0]);
+    maxNo = Math.min(maxNo, nums[nums.length - 1]);
+
+    // 没有课的那几天不画（周末通常空着），能省出不少横向空间给课名
+    var cols = [];
+    if (list.length) {
+      var idxs = list.map(function (c) { return DAYS.indexOf(c.day); });
+      var d0 = Math.min.apply(null, idxs), d1 = Math.max.apply(null, idxs);
+      for (var i = d0; i <= d1; i++) cols.push(i);
+    } else {
+      cols = [0, 1, 2, 3, 4];
+    }
+
+    box.style.gridTemplateColumns = "52px repeat(" + cols.length + ",minmax(0,1fr))";
+    var html = '<div class="hd" style="grid-column:1;grid-row:1"></div>';
+    cols.forEach(function (ci, k) {
+      html += '<div class="hd" style="grid-column:' + (k + 2) + ';grid-row:1">' + DAYS[ci] + '</div>';
+    });
+    for (var n = minNo; n <= maxNo; n++) {
+      var row = n - minNo + 2;
+      var p = (allPeriods || []).filter(function (x) { return x.no === n; })[0];
+      html += '<div class="per" style="grid-column:1;grid-row:' + row + '">'
+        + '<b>' + n + '</b>' + (p ? '<br>' + esc(p.start) : '') + '</div>';
+      for (var i = 0; i < cols.length; i++) {
+        html += '<div class="slot" style="grid-column:' + (i + 2) + ';grid-row:' + row + '"></div>';
+      }
+    }
+
+    // 同一天同一节的课可能是"单周一门、双周另一门"，视觉上会撞一起：
+    // 先把它们按 星期+起始节+占几节 分组，一组占一个格子，组内并排
+    var groups = [], gmap = {};
+    list.forEach(function (c) {
+      var pn = (c.periods || []).filter(function (x) { return x >= minNo && x <= maxNo; });
+      if (!pn.length) return;
+      var top = Math.min.apply(null, pn) - minNo + 2;
+      var key = c.day + "|" + top + "|" + (Math.max.apply(null, pn) - Math.min.apply(null, pn) + 1);
+      if (!gmap[key]) { gmap[key] = { day: c.day, top: top, span: 0, items: [] }; groups.push(gmap[key]); }
+      gmap[key].span = Math.max(gmap[key].span, Math.max.apply(null, pn) - Math.min.apply(null, pn) + 1);
+      gmap[key].items.push(c);
+    });
+    groups.forEach(function (g) {
+      var di = DAYS.indexOf(g.day);
+      var inner = g.items.map(function (c) {
+        var wk = inWeeks(c.weeks, curWeek);
+        var cls = "blk" + (c.enabled ? "" : " off") + (wk ? "" : " other");
+        var pnos = (c.periods || []).join("-");
+        var tip = c.course + " " + c.day + " 第 " + pnos + " 节 · " + (c.weeks || "") + " 周"
+          + (c.room ? " · " + c.room : "");
+        var sub = (c.room || "教室未填") + (c.enabled ? "" : " · 已停用") + (wk ? "" : " · 本周不上");
+        return '<div class="' + cls + '" data-gidx="' + c.index + '" title="' + esc(tip) + '">'
+          + '<span class="n">' + esc(c.course) + '</span>'
+          + '<span class="r">' + esc(sub) + '</span></div>';
+      }).join("");
+      html += '<div class="blk-wrap" style="grid-column:' + (cols.indexOf(di) + 2) + ';grid-row:' + g.top
+        + ' / span ' + g.span + '">' + inner + '</div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function applyMode() {
+    var rows = document.getElementById("allRows");
+    var grid = document.getElementById("wkGrid");
+    rows.style.display = (mgmtMode === "grid") ? "none" : "";
+    grid.style.display = (mgmtMode === "grid") ? "" : "none";
+    var wrap = document.getElementById("mgmtMode");
+    if (wrap) Array.prototype.forEach.call(wrap.children, function (b) {
+      b.classList.toggle("on", b.getAttribute("data-mode") === mgmtMode);
+    });
+    if (mgmtMode === "grid") renderGrid();
+    var tip = document.getElementById("mgmtTip");
+    if (tip) tip.textContent = (mgmtMode === "grid")
+      ? "点方块＝回到列表里改这一节；颜色淡的表示本周不上"
+      : "勾选框 = 这一节是否自动签到（只影响以后，不改历史）";
+  }
+
+  document.getElementById("mgmtMode").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-mode]");
+    if (!b) return;
+    mgmtMode = b.getAttribute("data-mode");
+    applyMode();
+  });
+
+  document.getElementById("wkGrid").addEventListener("click", function (ev) {
+    var blk = ev.target.closest("[data-gidx]");
+    if (!blk) return;
+    var idx = Number(blk.getAttribute("data-gidx"));
+    // 点课表里的块 = 回列表里定位到那一节，并把它展开（改、看记录都在那儿）
+    mgmtMode = "list";
+    applyMode();
+    openCards[idx] = true;
+    loadAllCourses().then(function () {
+      var el = document.querySelector('#allRows .ccard[data-idx="' + idx + '"]');
+      if (el) el.scrollIntoView({ block: "center" });
+    });
+  });
 
   /* ========== 卡片展开/收起 ========== */
   var openCards = {};        // index -> true，重绘后保持展开状态

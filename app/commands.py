@@ -376,8 +376,17 @@ def _schedule_get_all(args):
         item["index"] = i
         item["enabled"] = item.get("enabled", True) is not False
         classes.append(item)
+    # 课表视图要知道每个课时几点开始（列高、分组都靠它），顺手带上
+    periods = []
+    try:
+        pj = config_store.read(d.paths.PERIODS, {}) or {}
+        periods = [{"no": p.get("no"), "start": p.get("start"), "end": p.get("end"),
+                    "part": p.get("part")} for p in (pj.get("periods") or [])
+                   if isinstance(p, dict)]
+    except Exception:
+        periods = []
     return {"semesterStart": sched.get("semesterStart"), "classes": classes,
-            "count": len(classes)}
+            "periods": periods, "count": len(classes)}
 
 
 @command("schedule.setEnabled", "启用/停用某个上课段（课表 classes 的下标）",
