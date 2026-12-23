@@ -339,16 +339,18 @@ def open_console(url, tag="", backend_pid=0):
 
 # ----------------------------------------------------------------- 子命令
 def cmd_run(_args):
-    """启动常驻签到（后台，无窗口）。"""
+    """启动常驻签到（后台，无窗口）。看护进程一起拉起，不用再单独开。"""
     import dashboard as d
 
-    pid = d.read_json_text(os.path.join(paths.LOGS, "autowatch.pid"))
-    if d.pid_alive(pid):
-        print(f"已经在运行（PID {pid}）")
+    ok, msg = d.start_autowatch()
+    if ok:
+        print("已启动常驻签到（后台运行，可用 status 查看）")
         return 0
-    run_script("autowatch.py", ["--run"], hidden=True, detach=True)
-    print("已启动常驻签到（后台运行，可用 status 查看）")
-    return 0
+    if msg == "已经在运行":
+        print(f"已经在运行（PID {d.read_json_text(d.PID_FILE)}）")
+        return 0
+    print(f"[!] 启动失败：{msg}")
+    return 1
 
 
 def cmd_stop(_args):

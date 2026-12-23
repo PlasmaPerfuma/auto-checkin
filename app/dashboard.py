@@ -45,9 +45,11 @@ PYEXE = sys.executable
 PYWEXE = os.path.join(os.path.dirname(PYEXE), "pythonw.exe")
 
 AUTOWATCH = os.path.join(APP, "autowatch.py")
+WATCHDOG = os.path.join(APP, "watchdog.py")
 LOG = os.path.join(paths.LOGS, "autowatch.log")
 STATUS_JSON = os.path.join(paths.LOGS, "autowatch-status.json")
 PID_FILE = os.path.join(paths.LOGS, "autowatch.pid")
+WD_PID_FILE = os.path.join(paths.LOGS, "watchdog.pid")
 FRAMES = [
     # 监视期间每 5 秒覆盖一张，用来在控制台看"它现在在看什么"
     os.path.join(paths.OUTPUT, "autowatch-live.png"),
@@ -228,24 +230,13 @@ def next_one(sessions):
     return None
 
 
-def start_autowatch():
-    if pid_alive(read_json_text(PID_FILE)):
-        return False, "已经在运行"
-
+def _spawn_detached(cmd):
+    """起一个脱离父进程的后台进程（无窗口，父进程结束不影响它）。"""
     env = dict(os.environ)
     env["PYTHONPATH"] = paths.LIBS
     env["PYTHONIOENCODING"] = "utf-8"
     for k in ("TEMP", "TMP", "TMPDIR"):
         env[k] = paths.TMP
-
-    if paths.FROZEN:
-        # 打包后没有解释器也没有 app\autowatch.py 的"可执行"形式，
-        # 必须重新拉起自己，让 main.py 用 --internal-run 在进程内执行它。
-        cmd = [sys.executable, "--internal-run", "autowatch.py", "--run"]
-    else:
-        exe = PYWEXE if os.path.isfile(PYWEXE) else PYEXE
-        cmd = [exe, AUTOWATCH, "--run"]
-
     flags = 0
     if sys.platform == "win32":
         flags = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
@@ -253,6 +244,59 @@ def start_autowatch():
                      creationflags=flags, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL)
+
+
+def _script_cmd(name, args):
+    if paths.FROZEN:
+        # 打包后没有解释器也没有 app\\xxx.py 的"可执行"形式，
+        # 必须重新拉起自己，让 main.py 用 --internal-run 在进程内执行它。
+        return [sys.executable, "--internal-run", name] + list(args)
+    exe = PYWEXE if os.path.isfile(PYWEXE) else PYEXE
+    return [exe, os.path.join(APP, name)] + list(args)
+
+
+def watchdog_pid():
+    """看护进程活着就返回 PID，否则 None。"""
+    pid = read_json_text(WD_PID_FILE)
+    if pid and pid_alive(pid) and pid_is_ours(pid):
+        return pid
+    return None
+
+
+def ensure_watchdog():
+    """保证看护进程在跑；已经在跑就什么都不做。"""
+    if watchdog_pid():
+        return False, "已经在运行"
+    _spawn_detached(_script_cmd("watchdog.py", []))
+    return True, "已启动"
+
+
+def start_watchdog():
+    """对外入口：确保看护进程存在（等价于 ensure_watchdog）。"""
+    return ensure_watchdog()
+
+
+def stop_watchdog():
+    """停掉看护进程。没在跑时返回 False（调用方不当作错误）。"""
+    pid = read_json_text(WD_PID_FILE)
+    if not pid_alive(pid):
+        return False, "没在运行"
+    if not pid_is_ours(pid):
+        return False, "PID 不是本程序，为安全起见不杀"
+    try:
+        os.kill(pid, 15)   # Windows 上等价 TerminateProcess
+        return True, f"已停止看护 PID {pid}"
+    except Exception as e:
+        return False, f"停止看护失败: {e}"
+
+
+def start_autowatch():
+    if pid_alive(read_json_text(PID_FILE)):
+        ensure_watchdog()          # 兼容老版本升级：只有 daemon、没有看护
+        return False, "已经在运行"
+
+    _spawn_detached(_script_cmd("autowatch.py", ["--run"]))
+    ensure_watchdog()              # 「启动监控」= daemon + 看护一起起，用户不用再开别的东西
     return True, "已启动"
 
 
@@ -302,10 +346,13 @@ def pid_is_ours(pid):
     img = pid_image(pid).lower()
     if not img:
         return False
-    return img.endswith("pythonw.exe") or img.endswith("python.exe")
+    # 源码模式跑的是 python/pythonw；打包模式两个常驻进程都是 auto-checkin.exe
+    return os.path.basename(img).lower() in ("pythonw.exe", "python.exe", "auto-checkin.exe")
 
 
 def stop_autowatch():
+    # 先停看护：否则刚杀掉 autowatch，它 5 分钟内又会被拉起来
+    stop_watchdog()
     pid = read_json_text(PID_FILE)
     if not pid_alive(pid):
         return False, "没在运行"
