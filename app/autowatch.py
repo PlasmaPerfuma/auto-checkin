@@ -475,6 +475,86 @@ def submit(info, token, dry_run=False, place=None):
     return True, note
 
 
+# ------------------------------------------------------------ 浏览器通道探测/兜底（12-24）
+def _probe_browser_sign(ctx, info, token):
+    """原始 urllib 的 /sign/scan 失败（404）后，换「浏览器通道」再试并留下诊断。
+
+    为什么要它：12-24 起同一秒抓码→裸 HTTP 请求仍 404 {}，而用户手机扫电脑直播能成。
+    怀疑点有两个：① 12-03/12-08 后端改版后，裸请求少了浏览器自动带的东西
+    （cookie / Referer / Origin / UA 等）；② 解到的 token 本身就旧。
+    这里用 Chrome 网络栈（ctx.request，带 profile cookie/浏览器头）重打同一个请求，
+    再打开官方扫码页（等同手机扫这个码）走官方 signScan，并把结果/页面文字打进日志。
+    返回 (成功?, 说明)。官方扫码页那条是**诊断+兜底**：它若把签到记上，也算成功。
+    """
+    sid = info.get("signHistoryId")
+    rtok = info.get("rollCallToken")
+    cc = info.get("courseCode") or ""
+    base = "https://mlearning.sjtu.edu.cn/lms-lti-rollcall-sjtu"
+    url = f"{base}/sign/scan/{rtok}/{sid}"
+
+    # ① Chrome 网络栈（含 context 的 cookie、浏览器 UA）
+    try:
+        r = ctx.request.get(url, headers={"Authorization": token, "Accept": "application/json"},
+                            timeout=20000)
+        body = r.text()
+        log(f"    [探测-浏览器请求] HTTP {r.status} 返回: {body[:220]}")
+        try:
+            j = json.loads(body)
+            if str(j.get("resultCode")) == "200":
+                pl = j.get("body")
+                if isinstance(pl, dict) and pl.get("status") == "NORMAL":
+                    return True, "浏览器请求 200 status=NORMAL（已签过，非本次提交）"
+                return True, "浏览器请求 /sign/scan 200（本次签到成功）"
+        except Exception:
+            pass
+    except Exception as e:
+        log(f"    [探测-浏览器请求] 异常 {type(e).__name__}: {str(e)[:120]}")
+
+    # ② 官方扫码页（与手机扫描同一条 URL，页面自己用官方流程调 signScan）
+    if cc and rtok and sid:
+        scan_url = ("https://mlearning.sjtu.edu.cn/lms/mobile2/forscan/?courseCode="
+                    + urllib.parse.quote(str(cc))
+                    + "&rollCallToken=" + urllib.parse.quote(str(rtok))
+                    + "&signHistoryId=" + urllib.parse.quote(str(sid))
+                    + "&fromType=scanRollCall")
+        p2 = None
+        try:
+            p2 = ctx.new_page()
+            p2.goto(scan_url, wait_until="domcontentloaded", timeout=30000)
+            time.sleep(4)
+            try:
+                href = p2.evaluate("() => location.href") or ""
+                txt = p2.evaluate("() => (document.body && document.body.innerText || '').slice(0,200)")
+                log(f"    [探测-官方扫码页] {href[:90]} 文本: {txt[:120]!r}")
+            except Exception:
+                txt = ""
+            signed_text = ("签到成功" in (txt or "")) or ("已签过" in (txt or "")) or ("已签到" in (txt or ""))
+        except Exception as e:
+            log(f"    [探测-官方扫码页] 异常 {type(e).__name__}: {str(e)[:120]}")
+            signed_text = False
+        finally:
+            try:
+                p2.close()
+            except Exception:
+                pass
+        # 用记录状态交叉确认（当前 rollcall 是否已 NORMAL）
+        signed_rec = False
+        try:
+            rr = ctx.request.get(
+                f"{base}/sign/records?courseCode={urllib.parse.quote(str(cc))}&pageNum=1&pageSize=1",
+                headers={"Authorization": token}, timeout=20000)
+            jj = json.loads(rr.text())
+            lst = ((jj.get("body") or {}).get("dataList") or []) if isinstance(jj.get("body"), dict) else []
+            if lst and str(lst[0].get("state")) == "NORMAL":
+                signed_rec = True
+                log(f"    [探测-记录] 最新一条 state=NORMAL updatedDate={lst[0].get('updatedDate')}")
+        except Exception as e:
+            log(f"    [探测-记录] 异常 {type(e).__name__}: {str(e)[:100]}")
+        if signed_text or signed_rec:
+            return True, "官方扫码页流程已签到（签到成功/记录 NORMAL）"
+    return False, ""
+
+
 def _has_course_nav(page):
     """页面里有没有「课堂视频新版」这个导航链接；没有多半是没登录。"""
     try:
@@ -695,6 +775,7 @@ def run_window(start, end, sess, dry_run=False):
     qr_seen = 0
     submit_fails = []
     saw_video = False
+    probe_done = set()       # 浏览器通道探测每个 signHistoryId 只试一次（避免每轮开页面）
     # 每天第一次进窗口前，自动重登一次 mlearning 拿新的 Access_Token（token 太老时）。
     # 放在这里（打开课堂浏览器之前）跑，不跟 chrome-profile 抢；失败就用旧 token 继续。
     try:
@@ -883,6 +964,22 @@ def run_window(start, end, sess, dry_run=False):
                             break
                         else:
                             log(f"  这次没成：{why}（继续盯）")
+                            # 12-24：裸 HTTP 失败时，换浏览器通道再试一次并记录三种结果
+                            if (not dry_run) and sid not in probe_done:
+                                probe_done.add(sid)
+                                try:
+                                    ok_p, why_p = _probe_browser_sign(ctx, info, token)
+                                except Exception as e:
+                                    ok_p, why_p = False, ""
+                                    log(f"    [探测] 异常 {type(e).__name__}: {str(e)[:120]}")
+                                if ok_p:
+                                    got = True
+                                    reason = why_p
+                                    if "已签过" in why_p:
+                                        log(f"  ★★ 已签到（非本次提交）：{why_p}")
+                                    else:
+                                        log(f"  ★★ 签到成功：{why_p}")
+                                    break
                             submit_fails.append(str(why))
                             if "50000" in str(why):
                                 n = sid_fail.get(sid, 0) + 1
