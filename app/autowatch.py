@@ -385,19 +385,35 @@ def submit(info, token, dry_run=False, place=None):
     # 正确顺序：先 /sign/scan 签到，成功后再打一次 gis 补定位。
 
     def _send(label, path, params):
-        """发一次请求，返回 (成功?, 说明, resultCode)。成功判据 = resultCode == 200。"""
+        """发一次请求，返回 (成功?, 说明, resultCode)。成功判据 = resultCode == 200。
+
+        2026-12-24：前台（vendor/mobile3 chunk 8221）的判定是
+            e && e.status === "NORMAL"  → "已签过"（别人/你手动先签过了）
+            否则                          → "签到成功"（这一次请求签上的）
+        所以 body.status == "NORMAL" 只说明「这个账号已经签过了」，不是本次提交的功劳。
+        我们仍算 ok（考勤安全），但说明里必须写明，避免再把「已签过」记成本工具成功。
+        """
         st, body = cap.api_get(path, params, token)
         log(f"    试 {label} → HTTP {st}")
         log(f"      返回: {body[:260] if body else '<空>'}")
-        code = None
+        code, status = None, None
         try:
-            code = str(json.loads(body).get("resultCode"))
+            j = json.loads(body)
+            if isinstance(j, dict):
+                code = str(j.get("resultCode"))
+                payload = j.get("body")
+                if isinstance(payload, dict):
+                    status = payload.get("status")
         except Exception:
             pass
         if code == "200":
             if dry_run:
                 return True, f"{label} 返回 200（dry-run 未提交）", code
-            return True, f"{label} 返回 200", code
+            if status == "NORMAL":
+                return True, f"{label} 返回 200，status=NORMAL（已签过，非本次提交）", code
+            return True, f"{label} 返回 200（本次签到成功）", code
+        if st != 200:
+            log(f"      请求: {path}")
         return False, "", code
 
     def _recorded(label):
@@ -679,6 +695,18 @@ def run_window(start, end, sess, dry_run=False):
     qr_seen = 0
     submit_fails = []
     saw_video = False
+    # 每天第一次进窗口前，自动重登一次 mlearning 拿新的 Access_Token（token 太老时）。
+    # 放在这里（打开课堂浏览器之前）跑，不跟 chrome-profile 抢；失败就用旧 token 继续。
+    try:
+        import refresh_token
+        ok_t, msg_t = refresh_token.refresh()
+        if ok_t:
+            if "跳过" not in msg_t:
+                log(f"  token 刷新：{msg_t}")
+        else:
+            log(f"  [!] token 自动刷新失败（沿用旧 token）：{msg_t}")
+    except Exception as e:
+        log(f"  [!] token 自动刷新异常（沿用旧 token）：{type(e).__name__}: {str(e)[:120]}")
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             # 2026-10-22：headless 下 WebRTC 直播流起不来（页面开着但 <video> 始终不存在），
@@ -848,7 +876,10 @@ def run_window(start, end, sess, dry_run=False):
                         if ok:
                             got = True
                             reason = why
-                            log(f"  ★★ 签到成功：{why}")
+                            if "已签过" in str(why):
+                                log(f"  ★★ 已签到（非本次提交）：{why}")
+                            else:
+                                log(f"  ★★ 签到成功：{why}")
                             break
                         else:
                             log(f"  这次没成：{why}（继续盯）")
@@ -911,7 +942,10 @@ def run_window(start, end, sess, dry_run=False):
         try:
             hm = str(rec.get("at") or "")[11:16]
             if rec.get("ok"):
-                notify(f"签到成功 · {name}", f"{hm}  已签到", "ok")
+                if "已签过" in str(rec.get("why") or ""):
+                    notify(f"已签到 · {name}", "服务端显示此前已签过（非本次提交）", "ok")
+                else:
+                    notify(f"签到成功 · {name}", f"{hm}  已签到", "ok")
             else:
                 notify(f"这节没签上 · {name}", str(rec.get("why") or "没签上")[:60], "bad")
         except Exception:
@@ -920,6 +954,24 @@ def run_window(start, end, sess, dry_run=False):
 
 
 # ---------------------------------------------------------------- 主循环
+def _already_ok_today():
+    """session-history.json 里今天已经签到成功的 (courseId, 'YYYY-MM-DD') 集合。
+
+    2026-12-24：进程重启后 done_windows（内存）清零，会重新进入已经签过的当前窗口。
+    这里从落盘的历史里把今天已成功的课程捡回来，重启后直接跳过它们。
+    """
+    out = set()
+    try:
+        today = dt.date.today().isoformat()
+        data = json.load(open(SESSION_HISTORY, encoding="utf-8"))
+        for r in (data if isinstance(data, list) else []):
+            if isinstance(r, dict) and r.get("ok") and str(r.get("at") or "")[:10] == today:
+                out.add((str(r.get("courseId") or ""), today))
+    except Exception:
+        pass
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", action="store_true", help="常驻监控")
@@ -998,6 +1050,7 @@ def main():
         # 记住今天已经处理过的窗口，同一个窗口绝不重跑
         # （2026-10-22 教训：窗口一结束就重启，断网时每 5 秒开一次浏览器）
         done_windows = set()
+        done_ok = _already_ok_today()      # 重启后跳过今天已经签到成功的课，别再重盯一遍
         while True:
             now = dt.datetime.now()
             nx = next_session(now)
@@ -1021,7 +1074,7 @@ def main():
                 continue
             a, b, s = nx
             key = (s.get("courseId"), s.get("date"), tuple(s.get("periods") or []))
-            if key in done_windows:
+            if key in done_windows or (str(s.get("courseId")), str(s.get("date"))) in done_ok:
                 # 这一节已经跑过了（失败也算），别再重来
                 rest = (b - now).total_seconds()
                 if rest > 0:

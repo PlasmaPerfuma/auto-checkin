@@ -145,6 +145,15 @@ def api_get(path, params, token):
         r = urllib.request.urlopen(req, timeout=30)
         return r.status, r.read().decode("utf-8", "replace")
     except Exception as e:
+        # 2026-12-24：HTTPError（4xx/5xx）也要把状态码和响应体带出来，
+        # 否则日志只剩一句 "HTTP Error 404"，根本看不出服务端为什么拒。
+        code = getattr(e, "code", None)
+        if isinstance(code, int):
+            try:
+                eb = e.read().decode("utf-8", "replace")
+            except Exception:
+                eb = ""
+            return code, f"HTTP {code}: {eb[:400]}"
         return None, f"{type(e).__name__}: {str(e)[:160]}"
 
 

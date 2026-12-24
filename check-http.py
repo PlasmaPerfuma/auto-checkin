@@ -105,11 +105,16 @@ st, raw = get(f"/api/log?token={tok}&n=2")
 js = json.loads(raw.decode("utf-8"))
 check("ok=True 且有 2 行", js.get("ok") is True and len(js.get("lines") or []) == 2)
 
-print("=== 8) /api/frame 对过期图返回 200+JSON（不是 500）===")
+print("=== 8) /api/frame：无新鲜画面时 200+JSON；有新鲜画面时直接是图片 ===")
 st, raw = get(f"/api/frame?token={tok}")
 check("HTTP 200", st == 200)
-js = json.loads(raw.decode("utf-8"))
-check("返回 JSON 说明", js.get("ok") is False and js.get("reason") in ("stale", "empty"), str(js))
+if raw[:8] == b"\x89PNG\r\n\x1a\n" or raw[:2] == b"\xff\xd8":
+    # 监视窗口里本来就会有新鲜画面（检查脚本跑的时候 daemon 正在抓屏），
+    # 这时接口按设计直接回图片——不能要求它必须是 JSON，否则自检会随 daemon 状态时好时坏。
+    check("有新鲜画面时直接返回图片（合法）", True)
+else:
+    js = json.loads(raw.decode("utf-8"))
+    check("无画面时返回 JSON 说明", js.get("ok") is False and js.get("reason") in ("stale", "empty", "blank"), str(js))
 
 srv.shutdown()
 print()

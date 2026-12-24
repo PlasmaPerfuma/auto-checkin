@@ -526,6 +526,8 @@ COMMANDS = {
     "scheduler": (lambda a: run_script("scheduler.py", ["--run", "--spawn"] + a, wait=True),
                   "按课表循环执行（前台）"),
     "selftest": (lambda a: run_script("selftest.py", a, wait=True), "离线自检"),
+    "refresh-token": (lambda a: run_script("refresh_token.py", a, wait=True),
+                      "自动重登刷新 mlearning 的 Access_Token（无需人工）"),
     "check": (cmd_check, "跑全部五个自检脚本"),
 }
 
