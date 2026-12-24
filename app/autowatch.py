@@ -36,6 +36,11 @@ from playwright.sync_api import sync_playwright   # noqa: E402
 import capture_checkin as cap      # 复用已验证的抓码/解码/提交逻辑  # noqa: E402
 
 try:
+    import lowlat                  # 2026-12-24：ffmpeg 直连 FLV 的低延迟抓帧（可选；不可用退回截图）
+except Exception:
+    lowlat = None
+
+try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
@@ -776,6 +781,7 @@ def run_window(start, end, sess, dry_run=False):
     submit_fails = []
     saw_video = False
     probe_done = set()       # 浏览器通道探测每个 signHistoryId 只试一次（避免每轮开页面）
+    flv_sources = []         # 12-24：ffmpeg 直连 FLV 的低延迟源（finally 里统一关）
     # 每天第一次进窗口前，自动重登一次 mlearning 拿新的 Access_Token（token 太老时）。
     # 放在这里（打开课堂浏览器之前）跑，不跟 chrome-profile 抢；失败就用旧 token 继续。
     try:
@@ -871,6 +877,23 @@ def run_window(start, end, sess, dry_run=False):
                 raise _WindowAbort("课堂视频页没打开")
             log(f"  课堂视频页已就绪: {vpage.url[:80]}")
 
+            # 12-24：点击「直播」后页面会请求 .flv 流地址（mss2.sjtu.edu.cn，带 auth_key）。
+            # 监听网络请求把地址拿下来，交给 ffmpeg 直连取帧（低延迟）。必须在点直播之前挂。
+            flv_urls = []
+
+            def _on_flv_req(req):
+                try:
+                    u = req.url or ""
+                except Exception:
+                    return
+                if ".flv" in u and u not in flv_urls:
+                    flv_urls.append(u)
+
+            try:
+                vpage.on("request", _on_flv_req)
+            except Exception:
+                pass
+
             # 此时才最小化：页面已经开好了，最小化不会影响新 tab
             _minimize_window(vpage)
 
@@ -885,6 +908,10 @@ def run_window(start, end, sess, dry_run=False):
             # （2026-10-26 早上真实发生：日志已盯 360 轮，界面却显示疑似卡住）
             last_hb = 0.0
             last_live = 0.0      # 上次写实时画面的时间
+            flv_sources = []     # 12-24：ffmpeg 直连 FLV 的低延迟源
+            flv_started = set()  # 已起过源的 FLV URL
+            flv_announced = False
+            last_flv_retry = 0.0
             qr_seen = 0          # 一共看到过几次签到码（用于事后诊断）
             submit_fails = []    # 提交失败的返回说明
             # 2026-11-27：同一个 signHistoryId 反复被判 50000 时的冷却。
@@ -923,16 +950,61 @@ def run_window(start, end, sess, dry_run=False):
                         saw_video = True
                         log(f"  √ 找到屏幕流: video#{idx}"
                             f"（页面共 {r.get('count')} 个 video），开始找码")
-                    vpage.evaluate(cap.EXPAND, idx)
-                    time.sleep(0.2)
-                    png = vpage.screenshot(timeout=20000)
-                    vpage.evaluate(cap.RESTORE, idx)
+
+                    # ---- 12-24：优先用 ffmpeg 直连 FLV 的最新帧（低延迟）----
+                    # 直播是 HTTP-FLV（mss2.sjtu.edu.cn/*.flv），浏览器播放器有缓冲；
+                    # 直接用 ffmpeg 拉流取最新帧能绕开这层延迟。拿不到帧时退回截屏。
+                    texts = []
+                    frame = None
+                    png = None
+                    flv_active = False
+                    if lowlat is not None and flv_urls and lowlat.ffmpeg_exe():
+                        for i, u in enumerate(flv_urls):
+                            if u in flv_started:
+                                continue
+                            flv_started.add(u)
+                            try:
+                                flv_sources.append(lowlat.FlvSource(u, label=f"flv{i}").start())
+                                if not flv_announced:
+                                    flv_announced = True
+                                    log(f"  √ 接入 FLV 低延迟直连（{len(flv_urls)} 路），"
+                                        f"绕开浏览器播放器缓冲")
+                            except Exception as e:
+                                log(f"  [!] FLV 低延迟源启动失败：{type(e).__name__}: {str(e)[:80]}")
+                        for src in flv_sources:
+                            fr, _seq, ts = src.latest()
+                            if fr is None or time.time() - ts > 6:
+                                continue
+                            flv_active = True
+                            if frame is None:
+                                frame = fr
+                            found = lowlat.decode(fr)
+                            if found:
+                                frame = fr
+                                texts = found
+                                break
+                        # 所有源都 20 秒没新帧（可能 auth_key 过期/断流）→ 重新切直播拿新地址
+                        if flv_sources and all(s.stale(20) for s in flv_sources) \
+                                and time.time() - last_flv_retry > 30:
+                            last_flv_retry = time.time()
+                            log("  [!] FLV 低延迟源 20 秒无新帧，重试切直播取新地址")
+                            _try_live(vpage, "FLV重连")
+                    if flv_active and frame is not None:
+                        # ffmpeg 通道正常：不用浏览器截屏；PNG 只在要落盘时按需编码
+                        if texts:
+                            png = lowlat.png_bytes(frame)
+                    else:
+                        vpage.evaluate(cap.EXPAND, idx)
+                        time.sleep(0.2)
+                        png = vpage.screenshot(timeout=20000)
+                        vpage.evaluate(cap.RESTORE, idx)
+                        texts = cap.decode_png(png)
                 except Exception as e:
                     log(f"  截图异常 {type(e).__name__}: {str(e)[:80]}")
                     time.sleep(1.5)
                     continue
 
-                for text in cap.decode_png(png):
+                for text in texts:
                     info = cap.parse_qr(text)
                     if not info:
                         continue
@@ -945,8 +1017,14 @@ def run_window(start, end, sess, dry_run=False):
                         # 同一个码刚失败过，冷却 30 秒再试，避免一秒一次地 hammer
                         continue
                     log(f"  ★ 抓到签到码 signHistoryId={sid}")
-                    with open(os.path.join(paths.OUTPUT, "autowatch-qr.png"), "wb") as f:
-                        f.write(png)
+                    if not png and frame is not None and lowlat is not None:
+                        png = lowlat.png_bytes(frame)
+                    try:
+                        if png:
+                            with open(os.path.join(paths.OUTPUT, "autowatch-qr.png"), "wb") as f:
+                                f.write(png)
+                    except Exception:
+                        pass
                     try:
                         token = open(paths.TOKEN, encoding="utf-8").read().strip()
                     except Exception:
@@ -992,14 +1070,19 @@ def run_window(start, end, sess, dry_run=False):
                                     sid_cd[sid] = time.time() + 30
                                     log(f"  同一个码冷却 30 秒再试（第 {n}/3 次）")
                             else:
-                                sid_cd[sid] = time.time() + 10
+                                # 12-24：404 {}（滚动 token 过期/被拒）不是 50000 死码；冷却改短到 4 秒，
+                                # 免得每 10 秒采一次、正好反复落在失效相位上（码约 3 秒一换）
+                                sid_cd[sid] = time.time() + 4
                 # 实时画面：每 LIVE_EVERY 秒覆盖写一次；成功那一刻也写一张
                 # （用 tmp + os.replace 原子替换，避免控制台读到半截 PNG）
                 if LIVE_EVERY > 0 and (got or time.time() - last_live >= LIVE_EVERY):
                     try:
-                        with open(LIVE_FRAME + ".tmp", "wb") as f:
-                            f.write(png)
-                        os.replace(LIVE_FRAME + ".tmp", LIVE_FRAME)
+                        if not png and frame is not None and lowlat is not None:
+                            png = lowlat.png_bytes(frame)
+                        if png:
+                            with open(LIVE_FRAME + ".tmp", "wb") as f:
+                                f.write(png)
+                            os.replace(LIVE_FRAME + ".tmp", LIVE_FRAME)
                     except Exception as e:
                         log(f"  [!] 写实时画面失败 {type(e).__name__}: {str(e)[:60]}")
                     last_live = time.time()
@@ -1020,6 +1103,11 @@ def run_window(start, end, sess, dry_run=False):
         except Exception as e:
             log(f"  [!] 窗口异常 {type(e).__name__}: {str(e)[:200]}")
         finally:
+            for _s in (flv_sources or []):
+                try:
+                    _s.stop()
+                except Exception:
+                    pass
             try:
                 ctx.close()
             except Exception:
