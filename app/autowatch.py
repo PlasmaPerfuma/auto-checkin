@@ -95,15 +95,27 @@ def log(msg):
         pass
 
 
+def _load_status():
+    """读状态文件；损坏/空文件一律当空（别让排障/写状态悄悄失效或崩掉）。"""
+    try:
+        if os.path.isfile(STATUS_FILE):
+            with open(STATUS_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                return d
+    except Exception:
+        pass
+    return {}
+
+
 def write_status(**kv):
     try:
-        old = {}
-        if os.path.isfile(STATUS_FILE):
-            old = json.load(open(STATUS_FILE, encoding="utf-8"))
+        old = _load_status()
         old.update(kv)
         old["updated"] = dt.datetime.now().isoformat(timespec="seconds")
         old["ts"] = int(time.time())
-        json.dump(old, open(STATUS_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump(old, f, ensure_ascii=False, indent=1)
     except Exception:
         pass
 
@@ -230,12 +242,11 @@ def heartbeat():
     """常驻进程每分钟刷一次，让控制台能判断"还活着吗"。
     2026-10-22 教训：进程悄悄死了，状态文件还写着 watching，看日志才发现。"""
     try:
-        old = {}
-        if os.path.isfile(STATUS_FILE):
-            old = json.load(open(STATUS_FILE, encoding="utf-8"))
+        old = _load_status()
         old["ts"] = int(time.time())
         old["alive"] = True
-        json.dump(old, open(STATUS_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump(old, f, ensure_ascii=False, indent=1)
     except Exception:
         pass
 
@@ -1175,9 +1186,10 @@ def main():
         pid = read_pid()
         alive = pid_alive(pid)
         print(f"autowatch: {'运行中 PID=' + str(pid) if alive else '未运行'}")
-        if os.path.isfile(STATUS_FILE):
+        st = _load_status()
+        if st:
             print("最近状态:")
-            for k, v in json.load(open(STATUS_FILE, encoding="utf-8")).items():
+            for k, v in st.items():
                 print(f"  {k} = {v}")
         nx = next_session()
         if nx:
