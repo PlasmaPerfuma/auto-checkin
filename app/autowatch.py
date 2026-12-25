@@ -493,7 +493,7 @@ def submit(info, token, dry_run=False, place=None, tries=3):
 
 
 # ------------------------------------------------------------ 浏览器通道探测/兜底（12-24）
-def _probe_browser_sign(ctx, info, token):
+def _probe_browser_sign(ctx, info, token, place=None):
     """原始 urllib 的 /sign/scan 失败（404）后，换「浏览器通道」再试并留下诊断。
 
     为什么要它：12-24 起同一秒抓码→裸 HTTP 请求仍 404 {}，而用户手机扫电脑直播能成。
@@ -558,6 +558,30 @@ def _probe_browser_sign(ctx, info, token):
                     + "&rollCallToken=" + urllib.parse.quote(str(rtok))
                     + "&signHistoryId=" + urllib.parse.quote(str(sid))
                     + "&fromType=scanRollCall")
+
+        # 2026-12-26：让官方页自己的定位变成我们配置的虚拟地点，避免「页面用自己的定位、
+        # 我们又补一次」谁覆盖谁说不清：
+        #   1) 给无头 Chrome 授权的定位（AMap.Geolocation 会拿到它，页面才会去调 gis）；
+        #   2) 拦截页面自己发出的 /sign/scan/gis/ 请求，把 lat/lng/address 改写成
+        #      「课程配置 > 全局配置」的地址（AMap 的 convert:true 会把坐标转成 GCJ-02，
+        #      且 address 是它的逆地理结果，所以必须改写才能确保是用户填的值）。
+        place = place or {}
+        try:
+            lat0 = float(place.get("lat") or LAT)
+            lng0 = float(place.get("lng") or LNG)
+        except Exception:
+            lat0, lng0 = float(LAT), float(LNG)
+        addr0 = str(place.get("address") or ADDRESS)
+        gis_lat = lat0 + random.uniform(-0.0002, 0.0002)
+        gis_lng = lng0 + random.uniform(-0.0002, 0.0002)
+        try:
+            ctx.grant_permissions(["geolocation"], origin="https://mlearning.sjtu.edu.cn")
+            ctx.set_geolocation({"latitude": lat0, "longitude": lng0, "accuracy": 20})
+            log(f"    [探测-定位] 无头 Chrome 定位设为 {lat0:.6f},{lng0:.6f}；"
+                f"页面的 gis 将改写为配置地点（{addr0[:24]}…）")
+        except Exception as e:
+            log(f"    [探测-定位] 设置浏览器定位失败 {type(e).__name__}: {str(e)[:80]}")
+
         p2 = None
         try:
             p2 = ctx.new_page()
@@ -577,8 +601,29 @@ def _probe_browser_sign(ctx, info, token):
                 except Exception:
                     pass
 
+            def _rewrite_gis(route, request):
+                """把页面自己发的补定位请求改写成配置的虚拟位置（唯一一次 gis，无覆盖竞态）。"""
+                try:
+                    sp = urllib.parse.urlsplit(request.url)
+                    q = dict(urllib.parse.parse_qsl(sp.query, keep_blank_values=True))
+                    q["lat"] = f"{gis_lat:.6f}"
+                    q["lng"] = f"{gis_lng:.6f}"
+                    q["address"] = addr0
+                    newurl = urllib.parse.urlunsplit(
+                        (sp.scheme, sp.netloc, sp.path, urllib.parse.urlencode(q), sp.fragment))
+                    route.continue_(url=newurl)
+                except Exception:
+                    try:
+                        route.continue_()
+                    except Exception:
+                        pass
+
             try:
                 p2.on("response", _on_page_resp)
+            except Exception:
+                pass
+            try:
+                p2.route("**/sign/scan/gis/**", _rewrite_gis)
             except Exception:
                 pass
             p2.goto(scan_url, wait_until="domcontentloaded", timeout=30000)
@@ -1183,7 +1228,7 @@ def run_window(start, end, sess, dry_run=False):
                             if (not dry_run) and sid not in probe_done:
                                 probe_done.add(sid)
                                 try:
-                                    ok_p, why_p = _probe_browser_sign(ctx, info, token)
+                                    ok_p, why_p = _probe_browser_sign(ctx, info, token, place=sess)
                                 except Exception as e:
                                     ok_p, why_p = False, ""
                                     log(f"    [探测] 异常 {type(e).__name__}: {str(e)[:120]}")
