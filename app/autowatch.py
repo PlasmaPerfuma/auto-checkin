@@ -561,6 +561,26 @@ def _probe_browser_sign(ctx, info, token):
         p2 = None
         try:
             p2 = ctx.new_page()
+
+            def _on_page_resp(resp):
+                """把官方扫码页自己发的 /sign/* 请求打出来：验证「打开链接之后」到底发生了什么。"""
+                try:
+                    u = resp.url or ""
+                    if "/sign/" not in u:
+                        return
+                    short = u.split("/lms-lti-rollcall-sjtu")[-1][:140]
+                    try:
+                        b = (resp.text() or "")[:240]
+                    except Exception:
+                        b = "<无正文>"
+                    log(f"    [探测-页面网络] {resp.request.method} {resp.status} {short} → {b}")
+                except Exception:
+                    pass
+
+            try:
+                p2.on("response", _on_page_resp)
+            except Exception:
+                pass
             p2.goto(scan_url, wait_until="domcontentloaded", timeout=30000)
             time.sleep(4)
             try:
