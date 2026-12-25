@@ -42,6 +42,11 @@ AUTH = ("https://jaccount.sjtu.edu.cn/oauth2/authorize?client_id=" + CLIENT_ID
         + urllib.parse.quote(REDIRECT, safe=""))
 ROLLCALL = "https://mlearning.sjtu.edu.cn/lms-lti-rollcall-sjtu"
 LOG_FILE = os.path.join(paths.LOGS, "refresh-token.log")
+# 12-25：除了 Access_Token，mlearning 的登录态还依赖 canvas_sjtu_session 等 cookie。
+# 2026-12-25 实测：新后端下裸请求（无 cookie）即使 token 正确也 404 {}；登录会拿到
+# canvas_sjtu_alert / canvas_sjtu_session / uid / uname 这几条（domain=mlearning.sjtu.edu.cn）。
+# 把 cookie 存下来，签到请求带上它 / 浏览器 context 注入它。
+COOKIES_FILE = os.path.join(paths.DATA, "mlearning-cookies.json")
 MAX_AGE_HOURS = 20.0
 
 READ_STORAGE = ("() => { const o={}; for (let i=0;i<localStorage.length;i++){"
@@ -106,7 +111,7 @@ def refresh(force=False, max_age_hours=None):
     if max_age_hours is None:
         max_age_hours = MAX_AGE_HOURS
     age = token_age_hours()
-    if not force and age < max_age_hours:
+    if not force and age < max_age_hours and os.path.isfile(COOKIES_FILE):
         return True, f"token 还新（{age:.1f}h < {max_age_hours:.0f}h），跳过"
     creds = _load_creds()
     if not creds:
@@ -120,6 +125,7 @@ def refresh(force=False, max_age_hours=None):
 
     profile = tempfile.mkdtemp(prefix="rtoken-", dir=TMP)
     token = None
+    saved_cookies = []
     try:
         with sync_playwright() as p:
             ctx = p.chromium.launch_persistent_context(
@@ -216,6 +222,18 @@ def refresh(force=False, max_age_hours=None):
                     except Exception:
                         pass
                 time.sleep(0.5)
+            # 12-25：把 mlearning 域的登录 cookie 也存下来（不写日志内容）
+            try:
+                for c in ctx.cookies():
+                    dom = str(c.get("domain") or "")
+                    if "mlearning.sjtu.edu.cn" in dom:
+                        saved_cookies.append({
+                            k: c.get(k) for k in ("name", "value", "domain", "path",
+                                                  "expires", "httpOnly", "secure", "sameSite")
+                            if c.get(k) is not None
+                        })
+            except Exception:
+                pass
             try:
                 ctx.close()
             except Exception:
@@ -239,8 +257,38 @@ def refresh(force=False, max_age_hours=None):
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(token)
     os.replace(tmp, paths.TOKEN)
+    # cookie 也原子保存（含 canvas_sjtu_session，等同登录凭据——文件不写日志）
+    if saved_cookies:
+        try:
+            tmp2 = COOKIES_FILE + ".tmp"
+            with open(tmp2, "w", encoding="utf-8") as f:
+                json.dump(saved_cookies, f, ensure_ascii=False, indent=1)
+            os.replace(tmp2, COOKIES_FILE)
+            log("mlearning 登录 cookie 已保存（" + ", ".join(sorted({c["name"] for c in saved_cookies})) + "）")
+        except Exception as e:
+            log(f"[!] 保存 mlearning cookie 失败: {type(e).__name__}: {str(e)[:80]}")
+    else:
+        log("[!] 登录后没拿到 mlearning 域 cookie（只保存了 token）")
     log(f"Access_Token 已刷新并验证通过（旧长度 {len(old)} → 新长度 {len(token)}）")
     return True, "已刷新并验证"
+
+
+def load_cookies():
+    """读回保存的 mlearning cookie 列表（Playwright cookie dict 形式）；没有则 []。"""
+    try:
+        with open(COOKIES_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return [c for c in data if isinstance(c, dict) and c.get("name")] if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def cookie_header():
+    """把保存的 cookie 拼成 HTTP Cookie 头字符串；没有则空串。"""
+    parts = []
+    for c in load_cookies():
+        parts.append(f"{c.get('name')}={c.get('value', '')}")
+    return "; ".join(parts)
 
 
 def main(argv=None):

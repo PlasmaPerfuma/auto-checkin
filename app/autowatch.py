@@ -815,6 +815,24 @@ def run_window(start, end, sess, dry_run=False):
             paths.PROFILE, channel="chrome", headless=True, no_viewport=True,
             ignore_default_args=cap.IGNORE_DEFAULT_ARGS, args=cap.ARGS,
         )
+        # 12-25：把每日刷新保存的 mlearning cookie 注入浏览器 context（/sign/scan 需要），
+        # 并把最新 Access_Token 写进 mlearning 域的 localStorage（官方扫码页流程靠它）。
+        try:
+            import refresh_token as _rt
+            _ck = _rt.load_cookies()
+            if _ck:
+                ctx.add_cookies(_ck)
+                log(f"  已注入 mlearning cookie（{len(_ck)} 条）")
+            try:
+                _tok = open(paths.TOKEN, encoding="utf-8").read().strip()
+            except Exception:
+                _tok = ""
+            if _tok:
+                _js = ("(() => { try { if (location.hostname.endsWith('mlearning.sjtu.edu.cn')) {"
+                       " localStorage.setItem('Access_Token', " + json.dumps(_tok) + "); } } catch (e) {} })()")
+                ctx.add_init_script(_js)
+        except Exception as e:
+            log(f"  [!] 注入 mlearning 登录态失败：{type(e).__name__}: {str(e)[:100]}")
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
             # —— 打开课程页：网络不通时在这里**等**，不要抛出去让主循环重开一轮 ——

@@ -137,10 +137,23 @@ def parse_qr(text):
     return out
 
 
+def _cookie_header():
+    """12-25：带上 mlearning 登录 cookie（canvas_sjtu_session 等）。
+    2026-12-25 实测新后端下没有它 /sign/scan 一律 404 {}（token 再新也没用）。"""
+    try:
+        import refresh_token as _rt
+        return _rt.cookie_header()
+    except Exception:
+        return ""
+
+
 def api_get(path, params, token):
     url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": token,
-                                               "Accept": "application/json"})
+    hdr = {"Authorization": token, "Accept": "application/json"}
+    ck = _cookie_header()
+    if ck:
+        hdr["Cookie"] = ck
+    req = urllib.request.Request(url, headers=hdr)
     try:
         r = urllib.request.urlopen(req, timeout=30)
         return r.status, r.read().decode("utf-8", "replace")
