@@ -362,7 +362,7 @@ def next_session(now=None):
 
 
 # ---------------------------------------------------------------- 提交
-def submit(info, token, dry_run=False, place=None):
+def submit(info, token, dry_run=False, place=None, tries=3):
     """返回 (成功?, 说明)。成功判据 = resultCode == 200。
 
     place：这门课自己的签到地点（课表里可选的 lat/lng/address）。没给就用全局设置。
@@ -445,7 +445,8 @@ def submit(info, token, dry_run=False, place=None):
 
     # ① 真正记账的那一步：/sign/scan/{rollCallToken}/{signHistoryId}
     ok, note, code = False, "", None
-    for i in range(1, 4):
+    tries = max(1, int(tries))
+    for i in range(1, tries + 1):
         ok, note, code = _send(f"签到 /sign/scan（第 {i} 次）",
                                f"/sign/scan/{rtok}/{sid}", {})
         if ok:
@@ -453,14 +454,14 @@ def submit(info, token, dry_run=False, place=None):
         if code == "50000":
             # token 不存在 = 这一轮的滚动码已作废（码过期/页面是回放），重试没意义
             return False, "签到码已失效（50000 rollcall_token 不存在），等下一轮重新抓码"
-        if i == 3:
+        if i == tries and tries >= 3:
             ok2, note2 = _recorded("签到 /sign/scan")
             if ok2:
                 ok, note = True, note2
-        if not ok and i < 3:
+        if not ok and i < tries:
             time.sleep(0.8)
     if not ok:
-        return False, "签到没成功（/sign/scan 三次都没返回 200）"
+        return False, f"签到没成功（/sign/scan {tries} 次都没返回 200）"
 
     # ② 补定位：签到成功之后再打一次 gis，把位置挂到刚才那条记录上。
     #    这个接口成功时响应体是空的，不能靠 resultCode 判断；HTTP 200 且没报错就算成功。
@@ -1084,7 +1085,10 @@ def run_window(start, end, sess, dry_run=False):
                         log("  [!] 读不到 token")
                         token = ""
                     if token:
-                        ok, why = submit(info, token, dry_run, place=sess)
+                        # 2026-12-25：每轮 token 只打一次（同一 token 重试 3 次纯属浪费时间，
+                        # 还会把「立刻打开官方扫码页」推迟好几秒——码每 ~3 秒就换）。
+                        # 失败后马上进浏览器通道探测/官方扫码页（等同手机扫这个码）。
+                        ok, why = submit(info, token, dry_run, place=sess, tries=1)
                         if ok:
                             got = True
                             reason = why
