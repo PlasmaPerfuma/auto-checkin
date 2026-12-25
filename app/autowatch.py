@@ -422,7 +422,7 @@ def submit(info, token, dry_run=False, place=None):
                     status = payload.get("status")
         except Exception:
             pass
-        if code == "200":
+        if st == 200 and code == "200":
             if dry_run:
                 return True, f"{label} 返回 200（dry-run 未提交）", code
             if status == "NORMAL":
@@ -508,6 +508,23 @@ def _probe_browser_sign(ctx, info, token):
     base = "https://mlearning.sjtu.edu.cn/lms-lti-rollcall-sjtu"
     url = f"{base}/sign/scan/{rtok}/{sid}"
 
+    def _latest_record():
+        """用同一浏览器通道查最新一条签到记录，返回 (state, updatedDate) 或 (None, '')。"""
+        if not cc:
+            return None, ""
+        try:
+            rr = ctx.request.get(
+                f"{base}/sign/records?courseCode={urllib.parse.quote(str(cc))}&pageNum=1&pageSize=1",
+                headers={"Authorization": token}, timeout=20000)
+            jj = json.loads(rr.text())
+            bl = jj.get("body") if isinstance(jj, dict) else None
+            dl = bl.get("dataList") if isinstance(bl, dict) else None
+            if dl:
+                return str(dl[0].get("state")), str(dl[0].get("updatedDate") or "")
+        except Exception:
+            pass
+        return None, ""
+
     # ① Chrome 网络栈（含 context 的 cookie、浏览器 UA）
     try:
         r = ctx.request.get(url, headers={"Authorization": token, "Accept": "application/json"},
@@ -516,11 +533,18 @@ def _probe_browser_sign(ctx, info, token):
         log(f"    [探测-浏览器请求] HTTP {r.status} 返回: {body[:220]}")
         try:
             j = json.loads(body)
-            if str(j.get("resultCode")) == "200":
+            # 2026-12-25 教训：必须 HTTP 200 才算成功（曾把 HTTP 400 + resultCode 200 +
+            # body.state=UNKNOWN 误判成「本次签到成功」，记录其实还是 UNNORMAL）。
+            if r.status == 200 and str(j.get("resultCode")) == "200":
+                st_rec, upd = _latest_record()
+                log(f"    [探测-记录] 最新 state={st_rec} updatedDate={upd}")
+                if st_rec != "NORMAL":
+                    log("    [探测] 响应像成功，但记录还没变 NORMAL —— 不算成功，继续盯")
+                    return False, ""
                 pl = j.get("body")
                 if isinstance(pl, dict) and pl.get("status") == "NORMAL":
                     return True, "浏览器请求 200 status=NORMAL（已签过，非本次提交）"
-                return True, "浏览器请求 /sign/scan 200（本次签到成功）"
+                return True, f"浏览器请求已记账（记录 NORMAL，updated {upd}）"
         except Exception:
             pass
     except Exception as e:
