@@ -583,12 +583,41 @@ def _probe_browser_sign(ctx, info, token):
                 pass
             p2.goto(scan_url, wait_until="domcontentloaded", timeout=30000)
             time.sleep(4)
+            href = ""
+            txt = ""
             try:
                 href = p2.evaluate("() => location.href") or ""
                 txt = p2.evaluate("() => (document.body && document.body.innerText || '').slice(0,200)")
                 log(f"    [探测-官方扫码页] {href[:90]} 文本: {txt[:120]!r}")
             except Exception:
-                txt = ""
+                pass
+            # 12-25：如果官方页落到未登录/搜索页，自动重登（refresh_token），注入新 cookie+token 后重开一次
+            need_login = ("/login" in (href or "").lower()) or ("jaccount" in (href or "").lower()) or ("请输入课程名称" in (txt or ""))
+            if need_login:
+                log("    [探测-官方扫码页] 页面处于未登录态，自动重登后重开")
+                try:
+                    import refresh_token as _rt
+                    ok_r, msg_r = _rt.refresh(force=True)
+                    log(f"    [探测-自动重登] {'成功' if ok_r else '失败'}：{msg_r}")
+                    if ok_r:
+                        new_ck = _rt.load_cookies()
+                        if new_ck:
+                            ctx.add_cookies(new_ck)
+                        token = open(paths.TOKEN, encoding="utf-8").read().strip()
+                        try:
+                            p2.evaluate("t => localStorage.setItem('Access_Token', t)", token)
+                        except Exception:
+                            pass
+                        p2.goto(scan_url, wait_until="domcontentloaded", timeout=30000)
+                        time.sleep(4)
+                        try:
+                            href = p2.evaluate("() => location.href") or ""
+                            txt = p2.evaluate("() => (document.body && document.body.innerText || '').slice(0,200)")
+                            log(f"    [探测-官方扫码页·重开] {href[:90]} 文本: {txt[:120]!r}")
+                        except Exception:
+                            pass
+                except Exception as e:
+                    log(f"    [探测-自动重登] 异常 {type(e).__name__}: {str(e)[:100]}")
             signed_text = ("签到成功" in (txt or "")) or ("已签过" in (txt or "")) or ("已签到" in (txt or ""))
         except Exception as e:
             log(f"    [探测-官方扫码页] 异常 {type(e).__name__}: {str(e)[:120]}")
@@ -614,6 +643,37 @@ def _probe_browser_sign(ctx, info, token):
         if signed_text or signed_rec:
             return True, "官方扫码页流程已签到（签到成功/记录 NORMAL）"
     return False, ""
+
+
+def _gis_after_ok(info, token, place=None):
+    """签到成功后按配置的“虚拟位置”补一次定位。
+
+    官方扫码页自己有 AMap.Geolocation → /sign/scan/gis（用的是浏览器/高德真实定位），
+    不会用我们的虚拟地址；它签上之后我们再用配置的地点补一次，把位置落到我们想要的点。
+    返回给日志用的一句话（失败不影响考勤）。
+    """
+    sid = info.get("signHistoryId")
+    if not sid:
+        return ""
+    place = place or {}
+    try:
+        lat0 = float(place.get("lat") or LAT)
+        lng0 = float(place.get("lng") or LNG)
+    except Exception:
+        lat0, lng0 = float(LAT), float(LNG)
+    addr = str(place.get("address") or ADDRESS)
+    lat = lat0 + random.uniform(-0.0002, 0.0002)
+    lng = lng0 + random.uniform(-0.0002, 0.0002)
+    try:
+        st, body = cap.api_get(f"/sign/scan/gis/{sid}",
+                               {"lat": f"{lat:.6f}", "lng": f"{lng:.6f}", "address": addr}, token)
+    except Exception as e:
+        log(f"    补定位异常 {type(e).__name__}: {str(e)[:80]}")
+        return ""
+    log(f"    补定位 gis → HTTP {st}，返回: {(body or '')[:160]}")
+    if st == 200:
+        return f"已补定位 {lat:.6f},{lng:.6f}"
+    return "定位没补上"
 
 
 def _has_course_nav(page):
@@ -1130,6 +1190,19 @@ def run_window(start, end, sess, dry_run=False):
                                 if ok_p:
                                     got = True
                                     reason = why_p
+                                    if not dry_run:
+                                        try:
+                                            _tok2 = open(paths.TOKEN, encoding="utf-8").read().strip()
+                                        except Exception:
+                                            _tok2 = token
+                                        try:
+                                            gnote = _gis_after_ok(info, _tok2, sess)
+                                        except Exception as e:
+                                            gnote = ""
+                                            log(f"    补定位异常 {type(e).__name__}: {str(e)[:80]}")
+                                        if gnote:
+                                            why_p = f"{why_p}；{gnote}"
+                                            reason = why_p
                                     if "已签过" in why_p:
                                         log(f"  ★★ 已签到（非本次提交）：{why_p}")
                                     else:
